@@ -48,7 +48,10 @@ def run_column_facts(
     relations: dict[Relation, list[ExtractedColumn]] = {}
     for schema in schemas:
         for column in fetch_columns_by_schema(loader, schema):
-            relations.setdefault((column.schema, column.table_name), []).append(column)
+            # A node with no ref was merged by another write, for a column the warehouse may
+            # not hold: naming it would fail the relation's one statement.
+            if column.ref is not None:
+                relations.setdefault((column.schema, column.table_name), []).append(column)
     if not relations:
         return ColumnFactCounts()
     evidence = RelationEvidence(connector, config.catalog)
@@ -125,8 +128,11 @@ def _relation_facts(
     ], undecided
 
 
-def _numeric(data_type: str, dialect: str | None) -> bool:
-    """A type the dialect reads as a number; a bit string and an unreadable type are not."""
+def _numeric(data_type: str | None, dialect: str | None) -> bool:
+    """A type the dialect reads as a number; a bit string, an unreadable type and a column
+    with no type are not."""
+    if not data_type:
+        return False
     try:
         kind = exp.DataType.build(data_type, dialect=dialect)
     except SqlglotError:

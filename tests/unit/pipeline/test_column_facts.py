@@ -10,7 +10,7 @@ stand-in that also answers the key read. Every expected number is derived from t
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -21,6 +21,7 @@ from sema.consumers.nl2sql.prompting import build_sql_prompt
 from sema.graph.queries import CypherQueries
 from sema.models.config import BuildConfig, DuckDBConfig
 from sema.models.context import SemanticContextObject
+from sema.models.extraction import ExtractedColumn
 from tests.support.connector_fixture_identity import (
     IDENTITY_CATALOG,
     IDENTITY_SCHEMA,
@@ -114,15 +115,24 @@ def _no_model(*_: Any, **__: Any) -> Any:
     pytest.fail("the column facts step asked for a model client")
 
 
+def _as_read(columns: list[ExtractedColumn]) -> list[ExtractedColumn]:
+    return columns
+
+
 def _run(directory: Path, keys: list[dict[str, Any]],
-         times_out: Callable[[str], bool] = lambda _: False, **config: Any) -> Run:
+         times_out: Callable[[str], bool] = lambda _: False,
+         alter: Callable[[list[ExtractedColumn]], list[ExtractedColumn]] = _as_read,
+         **config: Any) -> Run:
+    """`alter` changes the graph's columns, each read from the warehouse and given a ref."""
     from sema.pipeline.column_facts import run_column_facts
 
     database = write_identity_database(directory, RELATIONS)
     reader = fixture_connector(database)
     try:
-        columns = [c for table in RELATIONS for c in reader.extract_columns_dto(
-            IDENTITY_CATALOG, IDENTITY_SCHEMA, table.name)]
+        columns = alter([
+            replace(c, ref=f"ref/{c.table_name}/{c.name}") for table in RELATIONS
+            for c in reader.extract_columns_dto(IDENTITY_CATALOG, IDENTITY_SCHEMA, table.name)
+        ])
     finally:
         reader.close()
     statements: list[str] = []
@@ -222,6 +232,37 @@ def test_an_undecided_key_scan_writes_no_note(tmp_path: Path) -> None:
     fact = run.facts()[("parcel_line", "parcel_fee")]
     assert (fact["null_share"], fact["constant_per"]) == (0.0, None)
     assert run.counts.undecided == 1
+
+
+def test_a_column_node_with_no_ref_is_counted_in_no_statement(tmp_path: Path) -> None:
+    """A node another write merged for a column the warehouse does not hold: naming it would
+    fail the relation's one statement."""
+    def with_stub(columns: list[ExtractedColumn]) -> list[ExtractedColumn]:
+        (fee,) = [c for c in columns if c.name == "parcel_fee"]
+        stub = replace(fee, name="parcel_stub", ref=None,
+                       data_type=None)  # type: ignore[arg-type]
+        return [stub, *columns]
+
+    run = _run(tmp_path, KEYS, alter=with_stub)
+
+    assert ("parcel_line", "parcel_stub") not in run.facts()
+    assert not any("parcel_stub" in sql for sql in run.statements)
+    assert run.facts()[("parcel_line", "parcel_fee")]["constant_per"] == ["Parcel", "Shipment"]
+    assert run.counts.undecided == 0
+
+
+def test_a_column_with_no_type_gets_a_null_share_and_no_zero_comparison(tmp_path: Path) -> None:
+    def untyped(columns: list[ExtractedColumn]) -> list[ExtractedColumn]:
+        return [replace(c, data_type=None) if c.name == "depot_no"  # type: ignore[arg-type]
+                else c for c in columns]
+
+    run = _run(tmp_path, KEYS, alter=untyped)
+
+    fact = run.facts()[("depot", "depot_no")]
+    assert (fact["null_share"], fact["zero_share"]) == (2 / 5, None)
+    assert not any('"depot_no" = 0' in sql for sql in run.statements)
+    assert run.facts()[("depot", "depot_cap")]["zero_share"] == 0.0
+    assert run.counts.undecided == 0
 
 
 def test_with_no_key_and_no_dictionary_the_step_counts_each_relation_once_and_no_more(
