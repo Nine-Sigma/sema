@@ -47,6 +47,15 @@ class Execution:
 
 
 @dataclass(frozen=True)
+class Validation:
+    ok: bool
+    sql: str
+    error_class: str | None = None
+    message: str | None = None
+    guard_limit: int | None = None
+
+
+@dataclass(frozen=True)
 class ColumnPolicy:
     """Bare-name, case-insensitive column denial on any table, as the frozen harness has it."""
 

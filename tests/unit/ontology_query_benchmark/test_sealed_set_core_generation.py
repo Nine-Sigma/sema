@@ -42,28 +42,40 @@ from tests.unit.ontology_query_benchmark.sealed_set_env import (
 pytestmark = pytest.mark.unit
 
 DENIED = "tax_ref"
+KEPT_TEXT = "stated text that names no withheld column"
+STAR = "SELECT * FROM shop.customer"
 COUNT = "SELECT count(*) AS n FROM shop.customer"
 UNLISTED = "SELECT nope FROM shop.customer"
 RECORD_KEYS = {"sql", "attempts", "context_tokens", "repairs", "latency_s", "error_class",
                "answer", "outcome", "complete"}  # fmt: skip
 
 
-def _asset(table: str, *columns: str) -> PhysicalAsset:
-    return PhysicalAsset(catalog="fixcat", schema="shop", table=table, columns=list(columns))
+def _asset(table: str, *columns: str, definition: str | None = None) -> PhysicalAsset:
+    return PhysicalAsset(catalog="fixcat", schema="shop", table=table, columns=list(columns),
+                         definition=definition)
 
 
 def _shop_sco() -> SemanticContextObject:
-    """Two relations; the column the policy denies sits in every kind of fact."""
+    """Two relations; the column the policy denies sits in every kind of fact, and in the
+    stated text of a relation, an entity and a column that stay."""
     customer, account = "fixcat.shop.customer", "fixcat.shop.account"
     seen = Provenance(source="test", confidence=1.0)
+    names_it = f"filed under {DENIED}, the national reference"
+
+    def column(name: str, physical: str, description: str) -> ResolvedProperty:
+        return ResolvedProperty(name=name, semantic_type="identifier", physical_column=physical,
+                                physical_table=customer, description=description,
+                                provenance=seen)  # fmt: skip
+
     return SemanticContextObject(
-        physical_assets=[_asset("customer", "customer_id", "region_code", DENIED),
-                         _asset("account", "account_id", "customer_id", DENIED)],
-        entities=[ResolvedEntity(name="customer", physical_table=customer, provenance=seen,
-                                 properties=[ResolvedProperty(
-                                     name="tax reference", semantic_type="identifier",
-                                     physical_column=DENIED, physical_table=customer,
-                                     provenance=seen)])],
+        physical_assets=[
+            _asset("customer", "customer_id", "region_code", DENIED, definition=names_it),
+            _asset("account", "account_id", "customer_id", DENIED, definition=KEPT_TEXT)],
+        entities=[ResolvedEntity(
+            name="customer", physical_table=customer, provenance=seen, description=names_it,
+            properties=[column("tax reference", DENIED, names_it),
+                        column("region", "region_code", names_it),
+                        column("customer number", "customer_id", KEPT_TEXT)])],
         join_paths=[JoinPath(from_table=customer, to_table=account, confidence=1.0,
                              join_predicates=[JoinPredicate(
                                  left_table=customer, left_column=DENIED,
@@ -106,7 +118,8 @@ def _ask(harness: SimpleNamespace, mp: pytest.MonkeyPatch, model: Any, executor:
         "S", ru.SArmContext(harness, provider, budget, policy.is_denied), executor, policy,
         (), 1000, 2, 1.0)
     question = harness.models.Question("Q1", "count", "How many customers?", "table", None)
-    return CoreGeneration(provider, "duckdb").run_question(question, runtime, model, rep=1)
+    core = CoreGeneration(harness, provider, "duckdb")
+    return core.run_question(question, runtime, model, rep=1)
 
 
 def _model(harness: SimpleNamespace, *statements: str) -> FakeModel:
@@ -161,6 +174,7 @@ def test_a_denied_column_never_reaches_the_core_prompt(
     prompts = _prompts(model)
     assert len(prompts) == 2 and all("region_code" in p for p in prompts)
     assert not any(DENIED in p for p in prompts)
+    assert all(p.count(KEPT_TEXT) == 2 for p in prompts)
     assert (record["outcome"], record["repairs"], record["sql"]) == ("wrong", 1, COUNT)
 
 
@@ -178,6 +192,54 @@ def test_the_record_has_the_harness_shape_and_each_attempt(
     assert (record["outcome"], record["complete"], record["error_class"], record["answer"],
             record["repairs"]) == ("wrong", True, None, [[3]], 2)
     assert executor.sqls == [COUNT, COUNT]
+
+
+def test_the_harness_gate_refuses_a_star_over_a_denied_column_before_it_runs(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model, executor = _model(harness, STAR, COUNT), Executions(harness, OK_ROWS)
+    record = _ask(harness, monkeypatch, model, executor)
+    assert [(a["sql"], a["error_class"]) for a in record["attempts"]] == [
+        (STAR, "select_star"), (COUNT, None)]
+    assert executor.sqls == [COUNT] and "no SELECT *" in _prompts(model)[1]
+    assert (record["outcome"], record["sql"]) == ("wrong", COUNT)
+
+
+def test_the_statement_runs_as_the_harness_gate_guards_it(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def guard(sql: str, **rules: Any) -> Any:
+        seen.append(rules)
+        return harness.models.Validation(True, f"{sql}\nLIMIT 7", guard_limit=7)
+
+    monkeypatch.setattr(harness.workflow, "validate_sql", guard)
+    executor = Executions(harness, OK_ROWS)
+    record = _ask(harness, monkeypatch, _model(harness, COUNT), executor)
+    assert executor.sqls == [f"{COUNT}\nLIMIT 7"] == [record["sql"]]
+    assert record["outcome"] == "wrong" and record["attempts"][0]["sql"] == COUNT
+    assert (seen[0]["arm"], seen[0]["row_limit"]) == ("S", 1000)
+    assert seen[0]["policy"].is_denied(DENIED)
+
+
+def test_a_result_that_holds_a_denied_or_identifier_column_is_never_scored(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leaked = (True, (DENIED,), (("T1",),))
+    executor = Executions(harness, leaked, leaked, leaked)
+    record = _ask(harness, monkeypatch, _model(harness, COUNT), executor)
+    assert {a["error_class"] for a in record["attempts"]} == {"identifier_output"}
+    assert (record["outcome"], record["error_class"], record["complete"], record["answer"]) == (
+        "validation_failure", "identifier_output", False, None)
+
+
+def test_core_generation_refuses_a_harness_with_no_statement_gate(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(harness.workflow, "validate_sql")
+    with pytest.raises(TypeError, match="gate"):
+        CoreGeneration(harness, _provider(_shop_sco(), monkeypatch), "duckdb")
 
 
 def test_a_one_row_refusal_is_recorded_as_its_own_attempt(
@@ -209,7 +271,7 @@ def test_a_failure_no_rewrite_fixes_ends_the_question(
     timed_out = Executions(harness, (False, (), (), 0.0, "timeout", "too slow"))
     record = _ask(harness, monkeypatch, model, timed_out)
     assert (record["outcome"], record["error_class"], len(model.calls)) == (
-        "execution_failure", "timeout", 1)
+        "infrastructure_failure", "timeout", 1)
     failing = MagicMock()
     failing.complete.side_effect = RuntimeError("model HTTP 500")
     record = _ask(harness, monkeypatch, failing, Executions(harness))

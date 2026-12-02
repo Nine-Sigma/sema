@@ -27,9 +27,11 @@ def validate_sql_against_sco(
         parsed = sqlglot.parse_one(sql, dialect=dialect)
     except SqlglotError as e:
         return [f"SQL syntax error: {e}"]
-    # A second statement parses to a block, which is not a query either.
-    if not isinstance(parsed, exp.Query):
-        return ["Not a query: write exactly one SELECT statement."]
+    # A second statement parses to a block, which is not a query either; a query that
+    # holds INTO, or a statement that changes data or a schema, is not a read.
+    writes = parsed.find(exp.Into, exp.DML, exp.DDL) is not None
+    if not isinstance(parsed, exp.Query) or writes:
+        return ["Not a read-only query: write exactly one SELECT statement."]
 
     allowed_tables, allowed_columns = _build_allowed_sets(sco)
     return _check_references(parsed, allowed_tables, allowed_columns)
@@ -66,9 +68,8 @@ def _check_references(
     errors: list[str] = []
     scopes = traverse_scope(parsed)
     _check_table_references(scopes, allowed_tables, errors)
-    _check_qualified_columns(scopes, allowed_columns, errors)
-    _check_bare_columns(parsed, allowed_columns, errors)
-    # A correlated column is seen from its own scope and from the one around it.
+    for scope in scopes:
+        _check_scope_columns(scope, allowed_columns, errors)
     return list(dict.fromkeys(errors))
 
 
@@ -93,66 +94,114 @@ def _check_table_references(
             errors.append(f"Unknown table: {table.name}.{hint}")
 
 
-def _check_qualified_columns(
-    scopes: list[Scope],
+def _check_scope_columns(
+    scope: Scope,
     allowed_columns: set[tuple[str, str]],
     errors: list[str],
 ) -> None:
-    """A qualifier is resolved to what it names in its scope: a stored table's
-    columns are checked on that table, a CTE's or a derived table's are its own."""
-    all_col_names = {col for _, col in allowed_columns}
-    for scope in scopes:
-        for column in scope.columns:
-            col_name = column.name.lower()
-            if not column.table or col_name == "*":
-                continue
-            found, source = _source(scope, column.table.lower())
-            if found and not isinstance(source, exp.Table):
-                continue
-            table = source.name.lower() if found else column.table.lower()
-            if (table, col_name) not in allowed_columns:
-                _add_column_error(
-                    column, table, col_name,
-                    allowed_columns, all_col_names, errors,
-                )
+    """Each column written in a scope is resolved against what that scope reads. A bare
+    name is a listed column, an output of a CTE or derived table the scope reads, or, in
+    the clauses that may name one, an output of the scope's own select."""
+    listed = {col for _, col in allowed_columns}
+    derived = _derived_outputs(scope, allowed_columns)
+    for column in scope.find_all(exp.Column):
+        name = column.name.lower()
+        if name == "*":
+            continue
+        if column.table:
+            _check_qualified_column(scope, column, allowed_columns, listed, errors)
+        elif not (name in listed or name in derived or _names_own_output(scope, column)):
+            closest = _closest_matches(name, listed | derived, n=3)
+            hint = f" Did you mean: {', '.join(closest)}?" if closest else ""
+            errors.append(f"Unknown column: {column.name}.{hint}")
 
 
-def _source(scope: Scope | None, qualifier: str) -> tuple[bool, Any]:
-    """What a qualifier names, looked up outward for a correlated subquery."""
+def _check_qualified_column(
+    scope: Scope,
+    column: exp.Column,
+    allowed_columns: set[tuple[str, str]],
+    listed: set[str],
+    errors: list[str],
+) -> None:
+    """A stored table's column is checked on that table; a CTE's or a derived table's
+    must be one of its outputs."""
+    name, qualifier = column.name.lower(), column.table.lower()
+    source = _sources(scope).get(qualifier)
+    if isinstance(source, Scope):
+        outputs = _outputs(source, allowed_columns, frozenset())
+        known = outputs is None or name in outputs
+    else:
+        qualifier = source.name.lower() if isinstance(source, exp.Table) else qualifier
+        known = (qualifier, name) in allowed_columns
+    if not known:
+        _add_column_error(column, qualifier, name, allowed_columns, listed, errors)
+
+
+def _sources(scope: Scope | None) -> dict[str, Any]:
+    """What each qualifier names, the nearest scope first: a correlated subquery also
+    reads the sources of the scopes around it."""
+    found: dict[str, Any] = {}
     while scope is not None:
         for name, source in scope.sources.items():
-            if name.lower() == qualifier:
-                return True, source
+            found.setdefault(name.lower(), source)
         scope = scope.parent
-    return False, None
+    return found
 
 
-def _check_bare_columns(
-    parsed: exp.Query,
-    allowed_columns: set[tuple[str, str]],
-    errors: list[str],
-) -> None:
-    """An unqualified name is a listed column or a name the statement defines."""
-    known = {col for _, col in allowed_columns} | _defined_names(parsed)
-    for column in parsed.find_all(exp.Column):
-        col_name = column.name.lower()
-        if column.table or col_name == "*" or col_name in known:
-            continue
-        closest = _closest_matches(col_name, known, n=3)
-        hint = (
-            f" Did you mean: {', '.join(closest)}?"
-            if closest else ""
-        )
-        errors.append(f"Unknown column: {column.name}.{hint}")
-
-
-def _defined_names(parsed: exp.Query) -> set[str]:
-    """Output aliases, and the names a table alias gives a table and its columns."""
-    names = {alias.alias.lower() for alias in parsed.find_all(exp.Alias)}
-    for table_alias in parsed.find_all(exp.TableAlias):
-        names.add(table_alias.name.lower())
-        names.update(c.name.lower() for c in table_alias.columns)
+def _derived_outputs(scope: Scope, allowed_columns: set[tuple[str, str]]) -> set[str]:
+    """The outputs of every CTE and derived table the scope reads."""
+    names: set[str] = set()
+    for source in _sources(scope).values():
+        if isinstance(source, Scope):
+            names |= _outputs(source, allowed_columns, frozenset()) or set()
     return names
+
+
+def _outputs(
+    source: Any, allowed_columns: set[tuple[str, str]], seen: frozenset[int],
+) -> set[str] | None:
+    """A source's output names: a stored table's listed columns; a query's alias column
+    list, else its named outputs, where a star stands for the outputs of what the query
+    reads. A source that names none gives those of the queries it wraps, and none at all
+    when it wraps no query: a table function's outputs cannot be known."""
+    if isinstance(source, exp.Table):
+        return {col for table, col in allowed_columns if table == source.name.lower()}
+    # A recursive CTE reads itself.
+    if not isinstance(source, Scope) or id(source) in seen:
+        return set()
+    holder = source.expression.parent
+    renamed = {n.lower() for n in (holder.alias_column_names if holder is not None else [])}
+    if renamed:
+        return renamed
+    names = _named_outputs(source)
+    if names and "*" not in names:
+        return names
+    first = source
+    while first.union_scopes:
+        first = first.union_scopes[0]
+    read = [_outputs(s, allowed_columns, seen | {id(source)})
+            for s in first.sources.values() if names or isinstance(s, Scope)]
+    known = [outputs for outputs in read if outputs is not None]
+    if not read or len(known) < len(read):
+        return None
+    return (names - {"*"}).union(*known)
+
+
+def _names_own_output(scope: Scope, column: exp.Column) -> bool:
+    """An output alias is a name only in the GROUP BY, HAVING, QUALIFY and ORDER BY of the
+    select that defines it."""
+    clauses = (exp.Group, exp.Having, exp.Qualify, exp.Order)
+    clause = column.find_ancestor(*clauses)
+    # A window's own ORDER BY may sit inside one of the select's clauses.
+    while clause is not None and clause.parent is not scope.expression:
+        clause = clause.find_ancestor(*clauses)
+    return clause is not None and column.name.lower() in _named_outputs(scope)
+
+
+def _named_outputs(scope: Scope) -> set[str]:
+    """The output names of a scope's query; a set operation's are its first branch's."""
+    names: list[str] = getattr(scope.expression, "named_selects", [])
+    return {n.lower() for n in names}
 
 
 def _add_column_error(
@@ -200,7 +249,7 @@ def _closest_matches(
     scored = [
         (c, _simple_distance(target, c)) for c in candidates
     ]
-    scored.sort(key=lambda x: x[1])
+    scored.sort(key=lambda x: (x[1], x[0]))
     return [c for c, _ in scored[:n]]
 
 
