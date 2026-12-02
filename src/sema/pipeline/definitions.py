@@ -40,6 +40,10 @@ def run_definitions(
     run_id: str,
 ) -> DefinitionCounts:
     """Set each stated definition on the column or relation it describes; return the counts."""
+    if config.concept_staging is None:
+        # With join detection off no earlier step reads the dictionary; a spec with no
+        # staging file must not start failing the build here.
+        return DefinitionCounts()
     dictionary = read_dictionary(config.concept_spec, config.concept_staging)
     if dictionary is None or not any(e.definitions or e.description for e in dictionary.entities):
         return DefinitionCounts()
