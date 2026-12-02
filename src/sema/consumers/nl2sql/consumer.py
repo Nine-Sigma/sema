@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -232,13 +233,11 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
 
 
 def _extract_sql(response: Any) -> str:
-    """Extract SQL string from LLM response."""
+    """The reply's first fenced block, without its language tag; else the reply as written."""
     raw = (
         response.content
         if hasattr(response, "content")
         else str(response)
     ).strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        raw = "\n".join(lines[1:-1]).strip()
-    return raw
+    fenced = re.search(r"```(?:\w*[ \t]*\n|sql\b)?(.*?)```", raw, re.DOTALL | re.IGNORECASE)
+    return (fenced.group(1) if fenced else raw).strip()

@@ -46,6 +46,20 @@ def test_a_repair_prompt_holds_the_refused_statement_and_its_errors() -> None:
     assert [(a.sql, a.step) for a in plan.history] == [(BAD, "validation"), (GOOD, None)]
 
 
+@pytest.mark.parametrize("reply", [
+    GOOD,
+    f"```sql\n{GOOD}\n```",
+    f"```\n{GOOD}\n```",
+    f"Here is the query:\n```sql\n{GOOD}\n```",
+    f"```sql\n{GOOD}\n```\nIt lists every name.",
+    f"```sql {GOOD} ```",
+    f"```{GOOD}```",
+])
+def test_a_fenced_reply_costs_no_attempt(reply: str) -> None:
+    plan = _plan(_llm(reply))
+    assert (plan.valid, plan.attempts, plan.sql) == (True, 1, GOOD)
+
+
 def test_a_statement_the_runtime_refuses_is_repaired_without_running_it() -> None:
     runtime = MagicMock()
     runtime.explain.side_effect = [RuntimeError("Binder Error: no such function"), "scan"]
