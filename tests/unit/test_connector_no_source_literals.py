@@ -84,6 +84,7 @@ UNIT_FILES = tuple(
         "engine/declared_join_utils.py",
         "pipeline/dictionary_import_utils.py",
         "pipeline/declared_joins.py",
+        "pipeline/definitions.py",
     )
 )
 LITERAL_ROOTS = (

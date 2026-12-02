@@ -67,6 +67,7 @@ class PhysicalAsset(BaseModel):
     schema: str  # type: ignore[assignment]
     table: str
     columns: list[str] = Field(default_factory=list)
+    definition: str | None = Field(default=None, exclude_if=lambda v: v is None)
     key_columns: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     shared_entities: list[SharedEntity] = Field(
         default_factory=list, exclude_if=lambda v: not v,

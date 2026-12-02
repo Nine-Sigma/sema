@@ -12,8 +12,13 @@ from sema.engine.join_detector_utils import COVERAGE_THRESHOLD, normalized_name
 
 @dataclass(frozen=True)
 class DictionaryEntity:
+    """`definitions` pairs a property with the text the dictionary states for it, and
+    `description` is the text it states for the entity."""
+
     name: str
     properties: tuple[str, ...]
+    definitions: tuple[tuple[str, str], ...] = ()
+    description: str | None = None
 
 
 @dataclass(frozen=True)
