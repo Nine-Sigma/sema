@@ -150,6 +150,7 @@ def run_build(config: BuildConfig) -> dict[str, Any]:
 
     from sema.graph.join_materializer import materialize_schema_joins
     from sema.pipeline.coded_columns import run_coded_columns
+    from sema.pipeline.column_facts import run_column_facts
     from sema.pipeline.declared_joins import run_declared_joins
     from sema.pipeline.definitions import run_definitions
     from sema.pipeline.identity import run_identity
@@ -172,6 +173,8 @@ def run_build(config: BuildConfig) -> dict[str, Any]:
     # After the joins, so join-path entity links never see an edge this step writes.
     run_identity(loader, discovery_connector, config, schemas, run_id=run_id,
                  client=_identity_client(llm_factory))
+    # After the identity step: it states the entity keys this one counts within.
+    run_column_facts(loader, discovery_connector, config, schemas, run_id=run_id)
 
     _compute_embeddings(config, loader, skip_embeddings=config.skip_embeddings)
 

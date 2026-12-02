@@ -67,7 +67,7 @@ def render_sections(sco: SemanticContextObject, dialect: str) -> list[str]:
     """The context lines between the prompt's frame and its rules, untruncated."""
     parts: list[str] = []
     _add_entity_context_section(parts, sco)
-    _add_tables_and_columns(parts, sco, define=True)
+    _add_tables_and_columns(parts, sco, define=True, facts=True)
     _add_table_definitions(parts, sco)
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
@@ -87,12 +87,13 @@ def _truncate_prompt(
 ) -> str:
     """Truncate in strict order until prompt fits budget.
 
-    Cut order: (1) definitions, (2) governed values, (3) hierarchy, (4) semantic
-    annotations, (5) metrics, (6) column lists, (7) dialect notes. Each cut keeps
-    every cut before it.
+    Cut order: (1) definitions, (2) counted column facts, (3) governed values,
+    (4) hierarchy, (5) semantic annotations, (6) metrics, (7) column lists,
+    (8) dialect notes. Each cut keeps every cut before it.
     """
     cuts: tuple[dict[str, Any], ...] = (
         {},  # `_build_with_cuts` renders no definition at any step
+        {"facts": False},
         {"max_values": 5},
         {"max_values": None, "skip_values": True},
         {"skip_ancestry": True},
@@ -122,6 +123,7 @@ def _build_with_cuts(
     skip_ancestry: bool = False,
     skip_metrics: bool = False,
     skip_dialect: bool = False,
+    facts: bool = True,
 ) -> str:
     """Build prompt with selective section omission; it never renders a definition."""
     parts: list[str] = [
@@ -132,7 +134,7 @@ def _build_with_cuts(
     ]
     _add_entity_context_section(parts, sco)
     _add_tables_and_columns(
-        parts, sco, max_cols=max_cols, annotate=annotate,
+        parts, sco, max_cols=max_cols, annotate=annotate, facts=facts,
     )
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)

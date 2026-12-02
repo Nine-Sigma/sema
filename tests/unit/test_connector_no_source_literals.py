@@ -85,6 +85,8 @@ UNIT_FILES = tuple(
         "pipeline/dictionary_import_utils.py",
         "pipeline/declared_joins.py",
         "pipeline/definitions.py",
+        "pipeline/column_facts.py",
+        "consumers/nl2sql/column_note_utils.py",
     )
 )
 LITERAL_ROOTS = (

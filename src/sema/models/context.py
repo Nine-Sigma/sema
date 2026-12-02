@@ -38,6 +38,10 @@ class ResolvedProperty(BaseModel):
     vocabulary: str | None = None
     provenance: Provenance
     labels: list[LabelSource] = Field(default_factory=list, exclude_if=lambda v: not v)
+    null_share: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    zero_share: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    # The entities whose every row holds one value of this column.
+    constant_per: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
 
 
 class ResolvedEntity(BaseModel):
