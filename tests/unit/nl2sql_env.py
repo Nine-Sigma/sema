@@ -51,6 +51,11 @@ REFUSED = [
     ("WITH d AS (SELECT * FROM shop.customer) SELECT d.tax_ref FROM d", "tax_ref"),
     ("SELECT s.ssn FROM (SELECT customer_id FROM shop.customer) s", "ssn"),
     ("SELECT tax_ref FROM (SELECT * FROM shop.customer) d", "tax_ref"),
+    # A star over a table and a table function still gives only what is known.
+    ("SELECT d.tax_ref FROM (SELECT * FROM shop.customer c, UNNEST([1, 2]) AS u) d", "tax_ref"),
+    ("WITH d AS (SELECT * FROM shop.customer c, UNNEST([1, 2]) AS u) "
+     "SELECT d.tax_ref FROM d", "tax_ref"),
+    ("SELECT d.tax_ref FROM (SELECT * FROM shop.customer c, (VALUES (1)) v) d", "tax_ref"),
     # A query that writes is not a read.
     ("SELECT customer_id INTO newtable FROM shop.customer", "SELECT"),
     ("WITH d AS (INSERT INTO shop.customer VALUES (1) RETURNING *) SELECT 1", "SELECT"),

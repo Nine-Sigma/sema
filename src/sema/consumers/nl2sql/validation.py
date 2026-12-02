@@ -162,8 +162,8 @@ def _outputs(
 ) -> set[str] | None:
     """A source's output names: a stored table's listed columns; a query's alias column
     list, else its named outputs, where a star stands for the outputs of what the query
-    reads. A source that names none gives those of the queries it wraps, and none at all
-    when it wraps no query: a table function's outputs cannot be known."""
+    reads. A source that names none gives those of the queries it wraps. None when nothing
+    it reads is known: a table function's outputs cannot be."""
     if isinstance(source, exp.Table):
         return {col for table, col in allowed_columns if table == source.name.lower()}
     # A recursive CTE reads itself.
@@ -182,7 +182,7 @@ def _outputs(
     read = [_outputs(s, allowed_columns, seen | {id(source)})
             for s in first.sources.values() if names or isinstance(s, Scope)]
     known = [outputs for outputs in read if outputs is not None]
-    if not read or len(known) < len(read):
+    if not known:
         return None
     return (names - {"*"}).union(*known)
 

@@ -116,7 +116,8 @@ def _outcome(plan: SQLPlan, session: _Session) -> dict[str, Any]:
     """The plan in the harness record's words. An attempt the gated run refused takes the
     class that run gave it, and a plan that ran is recorded as the gate guarded it."""
     gated = iter(session.refusals)
-    errors = [next(gated) if a.step == "runtime" else _error_class(a) for a in plan.history]
+    errors = [next(gated, "sql_error") if a.step == "runtime" else _error_class(a)
+              for a in plan.history]  # fmt: skip
     attempts = [{"attempt": n, "sql": a.sql or None, "error_class": errors[n - 1]}
                 for n, a in enumerate(plan.history, start=1)]  # fmt: skip
     shared = {"sql": plan.sql or None, "attempts": attempts, "repairs": len(attempts) - 1}
