@@ -14,6 +14,7 @@ import yaml
 from sema.connectors.duckdb import DuckDBConnector
 from sema.consumers.nl2sql.prompting import build_sql_prompt
 from sema.models.config import DuckDBConfig
+from sema.models.target.identity import EntityIdentity
 from sema.models.context import (
     GovernedValue,
     JoinPath,
@@ -177,6 +178,18 @@ def test_the_record_has_the_harness_shape_and_each_attempt(
     assert (record["outcome"], record["complete"], record["error_class"], record["answer"],
             record["repairs"]) == ("wrong", True, None, [[3]], 2)
     assert executor.sqls == [COUNT, COUNT]
+
+
+def test_a_one_row_refusal_is_recorded_as_its_own_attempt(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sco = _shop_sco()
+    sco.entities[0] = sco.entities[0].model_copy(update={
+        "key_columns": ["region_code"], "identity": EntityIdentity(key_columns=("region_code",))})
+    executor = Executions(harness, OK_ROWS)
+    record = _ask(harness, monkeypatch, _model(harness, COUNT), executor, sco=sco)
+    assert [a["error_class"] for a in record["attempts"]] == ["one_row", None]
+    assert (record["outcome"], record["sql"], executor.sqls) == ("wrong", COUNT, [COUNT])
 
 
 def test_an_invalid_plan_is_never_scored(

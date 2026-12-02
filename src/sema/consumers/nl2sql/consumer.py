@@ -14,6 +14,7 @@ from sema.consumers.base import (
     ConsumerResult,
     ContextProfile,
 )
+from sema.consumers.nl2sql.one_row import one_row_rejections
 from sema.models.context import SemanticContextObject
 
 
@@ -21,7 +22,8 @@ from sema.models.context import SemanticContextObject
 class PlanAttempt:
     """One generation: its statement, and the step that refused it, if any.
 
-    `step` is "model", "validation" or "runtime"; None for an accepted statement.
+    `step` is "model", "validation", "one_row" or "runtime"; None for an accepted
+    statement.
     """
 
     sql: str = ""
@@ -126,7 +128,13 @@ class NL2SQLConsumer:
         )
         history: list[PlanAttempt] = []
         for _ in range(self.max_repairs + 1):
-            attempt = self._attempt(prompt + _repair_feedback(history), sco, deps)
+            # The one-row hint is conditional: it is given once, while a repair remains.
+            one_row = len(history) < self.max_repairs and not any(
+                a.step == "one_row" for a in history
+            )
+            attempt = self._attempt(
+                prompt + _repair_feedback(history), sco, deps, one_row,
+            )
             history.append(attempt)
             if attempt.step is None:
                 return SQLPlan(
@@ -145,6 +153,7 @@ class NL2SQLConsumer:
         prompt: str,
         sco: SemanticContextObject,
         deps: ConsumerDeps,
+        one_row: bool,
     ) -> PlanAttempt:
         """One generation and its checks. Only the model call and the runtime call are
         guarded: an error raised by a check is a defect and must surface."""
@@ -160,6 +169,9 @@ class NL2SQLConsumer:
         errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
         if errors:
             return PlanAttempt(sql, "validation", errors)
+        hints = one_row_rejections(sql, sco.entities, self.dialect) if one_row else []
+        if hints:
+            return PlanAttempt(sql, "one_row", hints)
         if deps.sql_runtime is None:
             return PlanAttempt(sql)
         try:
@@ -209,11 +221,13 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
     refused = next((a for a in reversed(history) if a.sql), None)
     if refused is None:
         return ""
+    listed = "\n".join(f"- {e}" for e in refused.errors)
+    if refused.step == "one_row":
+        # The hint is conditional, so it must not read as an order to change the statement.
+        return f"\n\nPrevious SQL:\n{refused.sql}\n\nCheck it before it runs:\n{listed}"
     return (
-        "\n\nPrevious SQL:\n" + refused.sql
-        + "\n\nIt had errors:\n"
-        + "\n".join(f"- {e}" for e in refused.errors)
-        + "\n\nPlease fix and try again."
+        f"\n\nPrevious SQL:\n{refused.sql}\n\nIt had errors:\n{listed}"
+        "\n\nPlease fix and try again."
     )
 
 
