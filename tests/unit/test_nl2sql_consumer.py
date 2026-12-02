@@ -13,6 +13,7 @@ from sema.consumers.nl2sql.consumer import NL2SQLConsumer
 from sema.consumers.nl2sql.prompting import build_sql_prompt
 from sema.consumers.nl2sql.synthesize import synthesize_results
 from sema.consumers.nl2sql.validation import validate_sql_against_sco
+from tests.unit.nl2sql_env import ACCEPTED, QUOTINGS, REFUSED, shop_sco
 from sema.models.context import (
     GovernedValue,
     JoinPath,
@@ -370,3 +371,15 @@ class TestSynthesize:
             llm,
         )
         assert "1 rows" in result
+
+
+@pytest.mark.parametrize(("dialect", "q"), QUOTINGS)
+class TestValidationUnderTwoQuotings:
+    @pytest.mark.parametrize("sql", ACCEPTED)
+    def test_a_statement_that_names_only_the_context_passes(self, dialect, q, sql):
+        assert validate_sql_against_sco(sql.format(q=q), shop_sco(), dialect=dialect) == []
+
+    @pytest.mark.parametrize(("sql", "named"), REFUSED)
+    def test_a_statement_outside_the_context_is_refused(self, dialect, q, sql, named):
+        errors = validate_sql_against_sco(sql.format(q=q), shop_sco(), dialect=dialect)
+        assert errors and named in errors[0]

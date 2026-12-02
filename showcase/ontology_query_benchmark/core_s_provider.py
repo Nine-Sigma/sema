@@ -38,11 +38,13 @@ class CoreSContextProvider:
     def __init__(self, driver: Any, embedder: Any = None) -> None:
         self.embedder = None if embedder is None else CountingEmbedder(embedder)
         self.engine = RetrievalEngine(driver, embedder=self.embedder)
+        self.last_sco: SemanticContextObject | None = None
 
     def __call__(self, question: str, is_denied: Callable[[str], bool]) -> CoreSContext:
         if self.embedder is not None:
             self.embedder.texts.clear()
         sco = without_denied(prune_to_sco(self.engine.retrieve(question)), is_denied)
+        self.last_sco = sco
         text = "\n".join(render_sections(sco, DuckDBConnector.sql_dialect or ""))
         embedded = tuple(self.embedder.texts) if self.embedder is not None else ()
         return CoreSContext(text, hashlib.sha256(text.encode()).hexdigest(), embedded=embedded)

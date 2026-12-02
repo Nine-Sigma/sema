@@ -70,6 +70,7 @@ UNIT_FILES = tuple(
         "models/context.py",
         "consumers/nl2sql/consumer.py",
         "consumers/nl2sql/prompting.py",
+        "consumers/nl2sql/validation.py",
         "connectors/base.py",
         "consumers/base.py",
         "engine/identity_utils.py",

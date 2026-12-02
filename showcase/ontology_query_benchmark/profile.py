@@ -333,6 +333,8 @@ class SealedSetProfile(_Frozen):
     limits: SealedLimits
     knobs: Knobs
     settings: RunCeilings
+    # Arm S's statement comes from the product's NL2SQL consumer, not the harness's loop.
+    core_generation: bool = False
 
     _paths = field_validator("set_dir", "duckdb")(_resolved)
 
