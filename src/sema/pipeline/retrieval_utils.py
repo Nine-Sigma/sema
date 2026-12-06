@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 _PROPERTY_OWNER_CONFIDENCE = 0.6
 _READ_FORMS = (
     "table_key_columns", "table_key_verification", "key_columns", "verification",
-    "identity", "null_key_rows", "shared_entities",
+    "identity", "null_key_rows", "shared_entities", "table_definition",
 )
 
 __all__ = [
@@ -69,7 +69,8 @@ def _expand_physical(
 
 
 def read_forms(row: dict[str, Any]) -> dict[str, Any]:
-    """The identity facts a physical mapping row carries, for its entity candidate."""
+    """The identity facts and the relation's definition a physical mapping row carries, for
+    its entity candidate."""
     return {k: row[k] for k in _READ_FORMS if row.get(k) is not None}
 
 

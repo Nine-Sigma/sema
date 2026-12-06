@@ -71,12 +71,16 @@ def _build_entities_and_assets(
                 semantic_type=col.get("semantic_type") or "free_text",
                 physical_column=col_name,
                 physical_table=f"{ec.get('catalog', '')}.{ec.get('schema', '')}.{ec.get('table', '')}",
+                description=col.get("definition"),
                 vocabulary=col.get("vocabulary"),
                 provenance=Provenance(
                     source=ec.get("source", "retrieval"),
                     confidence=ec.get("confidence", 0.5),
                 ),
                 labels=_labels(col),
+                null_share=col.get("null_share"),
+                zero_share=col.get("zero_share"),
+                constant_per=col.get("constant_per") or [],
             ))
 
         entities.append(ResolvedEntity(
@@ -100,6 +104,7 @@ def _build_entities_and_assets(
                 schema=ec.get("schema", ""),
                 table=ec.get("table", ""),
                 columns=columns,
+                definition=ec.get("table_definition"),
                 **_asset_identity(ec),
             )
         elif not asset.columns:

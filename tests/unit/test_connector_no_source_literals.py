@@ -70,6 +70,8 @@ UNIT_FILES = tuple(
         "models/context.py",
         "consumers/nl2sql/consumer.py",
         "consumers/nl2sql/prompting.py",
+        "consumers/nl2sql/validation.py",
+        "consumers/nl2sql/one_row.py",
         "connectors/base.py",
         "consumers/base.py",
         "engine/identity_utils.py",
@@ -82,6 +84,9 @@ UNIT_FILES = tuple(
         "engine/declared_join_utils.py",
         "pipeline/dictionary_import_utils.py",
         "pipeline/declared_joins.py",
+        "pipeline/definitions.py",
+        "pipeline/column_facts.py",
+        "consumers/nl2sql/column_note_utils.py",
     )
 )
 LITERAL_ROOTS = (

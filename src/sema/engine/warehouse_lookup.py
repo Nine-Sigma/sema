@@ -228,6 +228,40 @@ class RelationEvidence:
             return None
         return int(row[0]), {a: int(n) for a, n in zip(attributes, row[1:], strict=True)}
 
+    def null_and_zero_rows(
+        self, relation: TableKey, columns: Sequence[str], numeric: Sequence[str],
+    ) -> tuple[int, dict[str, int], dict[str, int]] | None:
+        """In one statement: the rows, per column the rows with a NULL, and per `numeric`
+        column the rows holding zero."""
+        counted = ["COUNT(*)", *(f"COUNT({_quoted(c)})" for c in columns),
+                   *(f"COUNT(CASE WHEN {_quoted(c)} = 0 THEN 1 END)" for c in numeric)]
+        row = self._row(f"SELECT {', '.join(counted)} FROM {self._table(relation)}")
+        if row is None:
+            return None
+        rows, held = int(row[0]), row[1:1 + len(columns)]
+        nulls = {c: rows - int(n) for c, n in zip(columns, held, strict=True)}
+        zeros = {c: int(n) for c, n in zip(numeric, row[1 + len(columns):], strict=True)}
+        return rows, nulls, zeros
+
+    def differing(
+        self, relation: TableKey, key: Sequence[str], attributes: Sequence[str],
+    ) -> tuple[int, dict[str, int]] | None:
+        """Over the rows with a complete key: the key groups holding several rows, and per
+        attribute the groups whose rows differ in it, a NULL counting as a value."""
+        complete = " AND ".join(f"{_quoted(k)} IS NOT NULL" for k in key)
+        values = "".join(
+            f", COUNT(DISTINCT {_quoted(a)}) + "
+            f"MAX(CASE WHEN {_quoted(a)} IS NULL THEN 1 ELSE 0 END) AS n{i}"
+            for i, a in enumerate(attributes))
+        groups = (f"SELECT COUNT(*) AS held{values} FROM {self._table(relation)} "
+                  f"WHERE {complete} GROUP BY {_listed(key)}")
+        counted = ["COUNT(CASE WHEN held > 1 THEN 1 END)",
+                   *(f"COUNT(CASE WHEN n{i} > 1 THEN 1 END)" for i in range(len(attributes)))]
+        row = self._row(f"SELECT {', '.join(counted)} FROM ({groups}) g")
+        if row is None:
+            return None
+        return int(row[0]), {a: int(n) for a, n in zip(attributes, row[1:], strict=True)}
+
     def contained(
         self, relation: TableKey, columns: Sequence[str],
         owner: TableKey, owner_columns: Sequence[str],

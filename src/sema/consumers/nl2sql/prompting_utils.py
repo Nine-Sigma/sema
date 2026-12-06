@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+from sema.consumers.nl2sql.column_note_utils import fact_notes
 from sema.models.context import (
     JoinPredicate,
     LabelSource,
@@ -46,6 +47,8 @@ def _add_tables_and_columns(
     sco: SemanticContextObject,
     max_cols: int | None = None,
     annotate: bool = True,
+    define: bool = False,
+    facts: bool = False,
 ) -> None:
     parts.append("\nAVAILABLE TABLES AND COLUMNS:")
     prop_map = _build_property_map(sco)
@@ -54,14 +57,28 @@ def _add_tables_and_columns(
         cols = asset.columns
         if max_cols is not None and len(cols) > max_cols:
             cols = cols[:max_cols]
-            annotated = _annotate_columns(cols, fqn, prop_map, semantic=annotate)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
             parts.append(
                 f"  {fqn}: {', '.join(annotated)} [truncated]"
             )
         else:
-            annotated = _annotate_columns(cols, fqn, prop_map, semantic=annotate)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
             parts.append(f"  {fqn}: {', '.join(annotated)}")
     _add_column_choice(parts, sco)
+
+
+def _add_table_definitions(parts: list[str], sco: SemanticContextObject) -> None:
+    """Each relation's stated definition, on one line."""
+    lines = [
+        f"  {a.catalog}.{a.schema}.{a.table}: {_one_line(a.definition)}"
+        for a in sco.physical_assets if a.definition
+    ]
+    if lines:
+        parts.extend(["\nTABLE DEFINITIONS:", *lines])
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
 
 
 def _add_column_choice(
@@ -97,19 +114,28 @@ def _annotate_columns(
     fqn: str,
     prop_map: dict[tuple[str, str], ResolvedProperty],
     semantic: bool = True,
+    define: bool = False,
+    facts: bool = False,
 ) -> list[str]:
-    """Annotate columns with semantic type where available, and with each label source."""
+    """Annotate columns with semantic type where available, with each label source, with the
+    facts counted on the data when `facts` is set, and with the column's stated definition
+    when `define` is set."""
     result: list[str] = []
     for col in columns:
         prop = prop_map.get((fqn, col))
-        notes = _column_notes(prop, semantic) if prop else []
+        notes = _column_notes(prop, semantic, define, facts) if prop else []
         result.append(f"{col} ({'; '.join(notes)})" if notes else col)
     return result
 
 
-def _column_notes(prop: ResolvedProperty, semantic: bool) -> list[str]:
+def _column_notes(
+    prop: ResolvedProperty, semantic: bool, define: bool = False, facts: bool = False,
+) -> list[str]:
     typed = semantic and prop.semantic_type != "free_text"
-    return [*([prop.semantic_type] if typed else []), *map(_label_note, prop.labels)]
+    stated = prop.description if define else None
+    return [*([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
+            *(fact_notes(prop) if facts else []),
+            *([f"definition: {_one_line(stated)}"] if stated else [])]
 
 
 def _label_note(label: LabelSource) -> str:

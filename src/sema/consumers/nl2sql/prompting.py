@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sema.log import logger
 from sema.consumers.nl2sql.prompting_utils import (
     _add_ancestry_section,
@@ -13,6 +15,7 @@ from sema.consumers.nl2sql.prompting_utils import (
     _add_metrics_section,
     _add_result_shape,
     _add_rules_and_question,
+    _add_table_definitions,
     _add_tables_and_columns,
     _dialect_label,
 )
@@ -64,7 +67,8 @@ def render_sections(sco: SemanticContextObject, dialect: str) -> list[str]:
     """The context lines between the prompt's frame and its rules, untruncated."""
     parts: list[str] = []
     _add_entity_context_section(parts, sco)
-    _add_tables_and_columns(parts, sco)
+    _add_tables_and_columns(parts, sco, define=True, facts=True)
+    _add_table_definitions(parts, sco)
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
     _add_governed_values_section(parts, sco)
@@ -83,69 +87,28 @@ def _truncate_prompt(
 ) -> str:
     """Truncate in strict order until prompt fits budget.
 
-    Cut order: (1) governed values, (2) hierarchy, (3) semantic
-    annotations, (4) metrics, (5) column lists, (6) dialect notes.
+    Cut order: (1) definitions, (2) counted column facts, (3) governed values,
+    (4) hierarchy, (5) semantic annotations, (6) metrics, (7) column lists,
+    (8) dialect notes. Each cut keeps every cut before it.
     """
-    # Cut 1: Truncate governed values to 5 per column
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        max_values=5, annotate=True,
+    cuts: tuple[dict[str, Any], ...] = (
+        {},  # `_build_with_cuts` renders no definition at any step
+        {"facts": False},
+        {"max_values": 5},
+        {"max_values": None, "skip_values": True},
+        {"skip_ancestry": True},
+        {"annotate": False},
+        {"skip_metrics": True},
+        {"max_cols": 10},
+        {"skip_dialect": True},
     )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 2: Remove governed values entirely
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, annotate=True,
-    )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 3: Remove hierarchy
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, skip_ancestry=True,
-        annotate=True,
-    )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 4: Remove semantic annotations
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, skip_ancestry=True,
-        annotate=False,
-    )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 5: Remove metrics
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, skip_ancestry=True,
-        skip_metrics=True, annotate=False,
-    )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 6: Truncate column lists to 10
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, skip_ancestry=True,
-        skip_metrics=True, annotate=False,
-        max_cols=10,
-    )
-    if len(prompt) <= max_chars:
-        return prompt
-
-    # Cut 7: Remove dialect notes
-    prompt = _build_with_cuts(
-        sco, question, dialect,
-        skip_values=True, skip_ancestry=True,
-        skip_metrics=True, skip_dialect=True,
-        annotate=False, max_cols=10,
-    )
+    applied: dict[str, Any] = {}
+    prompt = ""
+    for cut in cuts:
+        applied.update(cut)
+        prompt = _build_with_cuts(sco, question, dialect, **applied)
+        if len(prompt) <= max_chars:
+            break
     return prompt
 
 
@@ -160,8 +123,9 @@ def _build_with_cuts(
     skip_ancestry: bool = False,
     skip_metrics: bool = False,
     skip_dialect: bool = False,
+    facts: bool = True,
 ) -> str:
-    """Build prompt with selective section omission."""
+    """Build prompt with selective section omission; it never renders a definition."""
     parts: list[str] = [
         f"You are a SQL expert for {_dialect_label(dialect)}. "
         "Generate a SQL query using ONLY the tables, columns, "
@@ -170,7 +134,7 @@ def _build_with_cuts(
     ]
     _add_entity_context_section(parts, sco)
     _add_tables_and_columns(
-        parts, sco, max_cols=max_cols, annotate=annotate,
+        parts, sco, max_cols=max_cols, annotate=annotate, facts=facts,
     )
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)

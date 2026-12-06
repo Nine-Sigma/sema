@@ -87,7 +87,9 @@ def schedule(ids: Sequence[str], arms: Sequence[str], reps: int) -> tuple[Slot, 
 
 
 def run_slot(slot: Slot, question: Any, runtime: Any, model: Any, contract: scorer.Contract,
-             harness: SimpleNamespace, settings: RunSettings) -> dict[str, Any]:  # fmt: skip
+             harness: SimpleNamespace, settings: RunSettings,
+             run_question: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """`run_question` replaces the harness's question loop, with its signature and record."""
     meter = Meter()
     metered = dataclasses.replace(
         runtime,
@@ -96,7 +98,8 @@ def run_slot(slot: Slot, question: Any, runtime: Any, model: Any, contract: scor
     )
     guarded = ru.GuardedModel(model, meter, settings.limits, settings.prices)
     try:
-        record = harness.workflow.run_question(question, metered, guarded, rep=slot.rep)
+        ask = run_question or harness.workflow.run_question
+        record = ask(question, metered, guarded, rep=slot.rep)
     except Exception as exc:  # noqa: BLE001 - a failing provider or executor ends only its slot
         logger.warning("{} runner_error: {}", slot.slot_id, type(exc).__name__)
         return _runner_error(slot, meter, harness.workflow.sanitize_message(str(exc)))
@@ -207,7 +210,9 @@ def run(slots: Sequence[Slot], questions: Mapping[str, Any], runtimes: Mapping[s
         model: Any, contracts: Mapping[str, scorer.Contract], harness: SimpleNamespace,
         settings: RunSettings, receipts: Path, *, pins: Mapping[str, int],
         read_version: Callable[[str], int],
-        clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:  # fmt: skip
+        clock: Callable[[], float] = time.monotonic,
+        run_question: Mapping[str, Callable[..., dict[str, Any]]] | None = None,
+        ) -> dict[str, Any]:  # fmt: skip
     drift = ru.source_drift(pins, read_version)
     if drift:
         raise ru.SourceVersionError(f"refusing to start: {drift}")
@@ -227,7 +232,8 @@ def run(slots: Sequence[Slot], questions: Mapping[str, Any], runtimes: Mapping[s
                 entry = {**_slot_fields(slot), "outcome": "unrun", "reason": stopped}
             else:
                 entry = run_slot(slot, questions[slot.question_id], runtimes[slot.arm], model,
-                                 contracts[slot.question_id], harness, settings)  # fmt: skip
+                                 contracts[slot.question_id], harness, settings,
+                                 (run_question or {}).get(slot.arm))  # fmt: skip
                 spent += entry["cost_usd"]
                 entry["wall_s"] = round(clock() - began, 6)
             outcomes[entry["outcome"]] += 1

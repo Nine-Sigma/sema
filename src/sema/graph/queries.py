@@ -81,6 +81,9 @@ class CypherQueries:
             "r.null_key_rows AS null_key_rows, "
             "collect({property: p.name, column: c.name, "
             "data_type: c.data_type, semantic_type: p.semantic_type, "
+            "definition: c.definition, "
+            "null_share: c.null_share, zero_share: c.zero_share, "
+            "constant_per: c.constant_per, "
             "labels: CASE WHEN c IS NULL THEN [] ELSE "
             "[(c)-[l:LABELED_BY]->(lc:Column)-[:IN_TABLE]->(lt:Table) | "
             "{catalog: lt.catalog, schema: lt.schema_name, table: lt.name, column: lc.name, "
@@ -89,6 +92,7 @@ class CypherQueries:
             "| jp.join_predicates]}] END}) AS columns "
             "RETURN t.name AS table_name, t.schema_name AS schema_name, "
             "t.catalog AS catalog, columns, "
+            "t.definition AS table_definition, "
             "t.key_columns AS table_key_columns, "
             "t.key_verification AS table_key_verification, "
             "owner, key_columns, verification, identity, null_key_rows, "
@@ -99,6 +103,17 @@ class CypherQueries:
             "owners: [(o)-[w:ENTITY_ON_TABLE]->(ot:Table) WHERE w.owner = true | "
             "{catalog: ot.catalog, schema: ot.schema_name, table: ot.name}]}] "
             "AS shared_entities"
+        )
+
+    @staticmethod
+    def keyed_entity_edges() -> str:
+        # Every keyed edge with its grade: the reader keeps the grades it states.
+        return (
+            "MATCH (e:Entity)-[r:ENTITY_ON_TABLE]->(t:Table) "
+            "WHERE t.catalog = $catalog AND t.schema_name IN $key_schemas "
+            "AND r.key_columns IS NOT NULL "
+            "RETURN t.schema_name AS schema, t.name AS table, e.name AS entity, "
+            "r.key_columns AS key_columns, r.verification AS verification"
         )
 
     @staticmethod

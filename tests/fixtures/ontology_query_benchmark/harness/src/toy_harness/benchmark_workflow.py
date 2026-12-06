@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from toy_harness.benchmark_models import Validation
+
 FENCE = re.compile(r"```sql\s*(.*?)\s*```", re.DOTALL)
 
 
@@ -25,6 +27,21 @@ class ArmRuntime:
 
 def sanitize_message(message: str) -> str:
     return message[:200]
+
+
+def validate_sql(sql: str, *, arm: str, policy: Any, known_concepts: tuple[str, ...] = (),
+                 row_limit: int = 1000) -> Validation:  # fmt: skip
+    """The frozen harness's statement gate, reduced to three of its rules: read only, no
+    denied name anywhere, no star in the outer projection. The statement comes back as
+    written, with no row-limit guard."""
+    if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
+        return Validation(False, sql, "write_statement", "Only SELECT is allowed.")
+    denied = next((w for w in re.findall(r"\w+", sql) if policy.is_denied(w)), None)
+    if denied:
+        return Validation(False, sql, "denied_column", f"column '{denied}' is not available")
+    if re.match(r"\s*SELECT\s+\*", sql, re.IGNORECASE):
+        return Validation(False, sql, "select_star", "name the output columns; no SELECT *")
+    return Validation(True, sql)
 
 
 def build_messages(context: Any, question: str, conventions: Any, sql_rules: Any) -> list[dict]:

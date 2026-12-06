@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,7 +15,22 @@ from sema.consumers.base import (
     ConsumerResult,
     ContextProfile,
 )
+from sema.consumers.nl2sql.one_row import one_row_rejections
 from sema.models.context import SemanticContextObject
+
+
+@dataclass
+class PlanAttempt:
+    """One generation: its statement, and the step that refused it, if any.
+
+    `step` is "model", "validation", "one_row" or "runtime"; None for an accepted
+    statement.
+    """
+
+    sql: str = ""
+    step: str | None = None
+    errors: list[str] = field(default_factory=list)
+    explain: str | None = None
 
 
 @dataclass
@@ -26,6 +42,8 @@ class SQLPlan:
     errors: list[str] = field(default_factory=list)
     attempts: int = 1
     columns: list[str] = field(default_factory=list)
+    history: list[PlanAttempt] = field(default_factory=list)
+    explain: str | None = None
 
 
 @dataclass
@@ -46,9 +64,11 @@ class NL2SQLConsumer:
         self,
         dialect: str = "databricks",
         max_prompt_chars: int = 12000,
+        max_repairs: int = 2,
     ) -> None:
         self.dialect = dialect
         self.max_prompt_chars = max_prompt_chars
+        self.max_repairs = max_repairs
 
     def context_profile(self) -> ContextProfile:
         return ContextProfile()
@@ -98,50 +118,71 @@ class NL2SQLConsumer:
         sco: SemanticContextObject,
         deps: ConsumerDeps,
     ) -> SQLPlan:
+        """Generate, check and repair: a statement the context or the runtime's dry
+        run refuses goes back to the model with its errors, up to `max_repairs` times."""
         from sema.consumers.nl2sql.prompting import build_sql_prompt
-        from sema.consumers.nl2sql.validation import (
-            validate_sql_against_sco,
-        )
 
         prompt = build_sql_prompt(
             sco, request.question,
             dialect=self.dialect,
             max_chars=self.max_prompt_chars,
         )
-        errors: list[str] = []
-        sql = ""
-        max_retries = 2
-
-        for attempt in range(max_retries + 1):
-            current_prompt = prompt
-            if attempt > 0:
-                feedback = (
-                    "\n\nPrevious SQL had errors:\n"
-                    + "\n".join(f"- {e}" for e in errors)
-                    + "\n\nPlease fix and try again."
+        history: list[PlanAttempt] = []
+        for _ in range(self.max_repairs + 1):
+            # The one-row hint is conditional: it is given once, while a repair remains.
+            one_row = len(history) < self.max_repairs and not any(
+                a.step == "one_row" for a in history
+            )
+            attempt = self._attempt(
+                prompt + _repair_feedback(history), sco, deps, one_row,
+            )
+            history.append(attempt)
+            if attempt.step is None:
+                return SQLPlan(
+                    sql=attempt.sql, valid=True, attempts=len(history),
+                    columns=_output_columns(attempt.sql, self.dialect),
+                    history=history, explain=attempt.explain,
                 )
-                current_prompt = prompt + feedback
-
-            try:
-                response = deps.llm.invoke(current_prompt)  # type: ignore[union-attr]
-                sql = _extract_sql(response)
-                errors = validate_sql_against_sco(
-                    sql, sco, dialect=self.dialect,
-                )
-                if not errors:
-                    return SQLPlan(
-                        sql=sql, valid=True, attempts=attempt + 1,
-                        columns=_output_columns(sql, self.dialect),
-                    )
-            except Exception as e:
-                errors = [f"LLM error: {e}"]
-
         return SQLPlan(
-            sql=sql, valid=False, errors=errors,
-            attempts=max_retries + 1,
+            sql=next((a.sql for a in reversed(history) if a.sql), ""),
+            valid=False, errors=history[-1].errors if history else [],
+            attempts=len(history), history=history,
         )
 
+    def _attempt(
+        self,
+        prompt: str,
+        sco: SemanticContextObject,
+        deps: ConsumerDeps,
+        one_row: bool,
+    ) -> PlanAttempt:
+        """One generation and its checks. Only the model call and the runtime call are
+        guarded: an error raised by a check is a defect and must surface."""
+        from sema.consumers.nl2sql.validation import (
+            validate_sql_against_sco,
+        )
+
+        try:
+            response = deps.llm.invoke(prompt)  # type: ignore[union-attr]
+        except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
+            return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
+        sql = _extract_sql(response)
+        errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
+        if errors:
+            return PlanAttempt(sql, "validation", errors)
+        hints = one_row_rejections(sql, sco.entities, self.dialect) if one_row else []
+        if hints:
+            return PlanAttempt(sql, "one_row", hints)
+        if deps.sql_runtime is None:
+            return PlanAttempt(sql)
+        try:
+            return PlanAttempt(sql, explain=deps.sql_runtime.explain(sql))
+        except Exception as e:  # noqa: BLE001 - the runtime protocol names no error type
+            return PlanAttempt(sql, "runtime", [f"SQL runtime error: {e}"])
+
     def explain(self, plan: SQLPlan, deps: ConsumerDeps) -> str:
+        if plan.explain is not None:
+            return plan.explain
         if deps.sql_runtime is None:
             raise ValueError("No SQL runtime configured for explain")
         return deps.sql_runtime.explain(plan.sql)  # type: ignore[no-any-return]
@@ -176,14 +217,27 @@ def _output_columns(sql: str, dialect: str) -> list[str]:
     ]
 
 
+def _repair_feedback(history: list[PlanAttempt]) -> str:
+    """The last refused statement and its errors; empty before the first one."""
+    refused = next((a for a in reversed(history) if a.sql), None)
+    if refused is None:
+        return ""
+    listed = "\n".join(f"- {e}" for e in refused.errors)
+    if refused.step == "one_row":
+        # The hint is conditional, so it must not read as an order to change the statement.
+        return f"\n\nPrevious SQL:\n{refused.sql}\n\nCheck it before it runs:\n{listed}"
+    return (
+        f"\n\nPrevious SQL:\n{refused.sql}\n\nIt had errors:\n{listed}"
+        "\n\nPlease fix and try again."
+    )
+
+
 def _extract_sql(response: Any) -> str:
-    """Extract SQL string from LLM response."""
+    """The reply's first fenced block, without its language tag; else the reply as written."""
     raw = (
         response.content
         if hasattr(response, "content")
         else str(response)
     ).strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        raw = "\n".join(lines[1:-1]).strip()
-    return raw
+    fenced = re.search(r"```(?:\w*[ \t]*\n|sql\b)?(.*?)```", raw, re.DOTALL | re.IGNORECASE)
+    return (fenced.group(1) if fenced else raw).strip()

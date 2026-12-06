@@ -6,6 +6,7 @@ because the sealed-set runner executes through the DuckDB connector.
 """
 
 import hashlib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -38,11 +39,13 @@ class CoreSContextProvider:
     def __init__(self, driver: Any, embedder: Any = None) -> None:
         self.embedder = None if embedder is None else CountingEmbedder(embedder)
         self.engine = RetrievalEngine(driver, embedder=self.embedder)
+        self.last_sco: SemanticContextObject | None = None
 
     def __call__(self, question: str, is_denied: Callable[[str], bool]) -> CoreSContext:
         if self.embedder is not None:
             self.embedder.texts.clear()
         sco = without_denied(prune_to_sco(self.engine.retrieve(question)), is_denied)
+        self.last_sco = sco
         text = "\n".join(render_sections(sco, DuckDBConnector.sql_dialect or ""))
         embedded = tuple(self.embedder.texts) if self.embedder is not None else ()
         return CoreSContext(text, hashlib.sha256(text.encode()).hexdigest(), embedded=embedded)
@@ -63,12 +66,15 @@ class CountingEmbedder:
 
 def without_denied(sco: SemanticContextObject,
                    is_denied: Callable[[str], bool]) -> SemanticContextObject:  # fmt: skip
-    """The SCO with every denied column removed, and every fact that names one."""
+    """The SCO with every denied column removed, and every fact and stated text that names
+    one."""
 
     def keep(*columns: str) -> bool:
         return not any(is_denied(c) for c in columns)
 
     return sco.model_copy(update={
+        "metrics": [m.model_copy(update={"description": _text_kept(m.description, keep)})
+                    for m in sco.metrics],
         "physical_assets": [_asset_kept(a, keep) for a in sco.physical_assets],
         "entities": [_entity_kept(e, keep) for e in sco.entities],
         "governed_values": [g for g in sco.governed_values if keep(g.column)],
@@ -89,6 +95,7 @@ def _asset_kept(asset: PhysicalAsset, keep: Keep) -> PhysicalAsset:
     """A key or a shared entity that names a denied column is dropped whole."""
     return asset.model_copy(update={
         "columns": [c for c in asset.columns if keep(c)],
+        "definition": _text_kept(asset.definition, keep),
         "key_columns": asset.key_columns if keep(*asset.key_columns) else [],
         "shared_entities": [s.model_copy(update={"identity": _rules_kept(s.identity, keep)})
                             for s in asset.shared_entities if keep(*s.key_columns)],
@@ -100,11 +107,12 @@ def _entity_kept(entity: ResolvedEntity, keep: Keep) -> ResolvedEntity:
     a column it reads is denied."""
     properties = [_property_kept(p, keep) for p in entity.properties if keep(p.physical_column)]
     identity = entity.identity
+    entity = entity.model_copy(update={
+        "properties": properties, "description": _text_kept(entity.description, keep)})
     if not keep(*entity.key_columns, *(identity.key_columns if identity else ())):
         return entity.model_copy(update={
-            "properties": properties, "key_columns": [], "identity": None, "null_key_rows": None})
-    return entity.model_copy(update={"properties": properties,
-                                     "identity": _rules_kept(identity, keep)})
+            "key_columns": [], "identity": None, "null_key_rows": None})
+    return entity.model_copy(update={"identity": _rules_kept(identity, keep)})
 
 
 def _rules_kept(identity: EntityIdentity | None, keep: Keep) -> EntityIdentity | None:
@@ -116,8 +124,16 @@ def _rules_kept(identity: EntityIdentity | None, keep: Keep) -> EntityIdentity |
 
 
 def _property_kept(prop: ResolvedProperty, keep: Keep) -> ResolvedProperty:
-    return prop.model_copy(update={"labels": [
-        label for label in prop.labels if keep(label.column, *_columns(label.via))]})
+    return prop.model_copy(update={
+        "description": _text_kept(prop.description, keep),
+        "constant_per": [c for c in prop.constant_per if keep(c)],
+        "labels": [label for label in prop.labels
+                   if keep(label.column, *_columns(label.via))]})  # fmt: skip
+
+
+def _text_kept(text: str | None, keep: Keep) -> str | None:
+    """A description or a definition goes whole when any word in it is a denied name."""
+    return text if text is None or keep(*re.findall(r"\w+", text)) else None
 
 
 def _columns(predicates: list[JoinPredicate]) -> list[str]:

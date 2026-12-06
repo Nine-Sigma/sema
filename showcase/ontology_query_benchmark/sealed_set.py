@@ -71,13 +71,26 @@ def run_sealed_set(profile_path: Path, arms: Sequence[str], repetitions: int, *,
         ), connector.sql_dialect)  # fmt: skip
         summary = runner.run(slots, su.harness_questions(harness, sealed_set), runtimes, model,
                              su.contracts(sealed_set), harness, settings,
-                             run_dir / "receipts.jsonl", pins={}, read_version=_unpinned)
+                             run_dir / "receipts.jsonl", pins={}, read_version=_unpinned,
+                             run_question=_core_generation(profile, harness, s_provider,
+                                                           connector.sql_dialect))
     finally:
         connector.close()
     receipts = su.latest_receipts(run_dir / "receipts.jsonl")
     report.write_text(su.render_report(profile.name, sealed_set, receipts))
     _print_counts(summary)
     return summary
+
+
+def _core_generation(profile: SealedSetProfile, harness: Any,
+                     s_provider: ru.SProvider | None,
+                     dialect: str | None) -> dict[str, Any]:  # fmt: skip
+    """Arm S's question loop on the product's NL2SQL consumer, when the profile asks for it."""
+    if not profile.core_generation or s_provider is None:
+        return {}
+    from showcase.ontology_query_benchmark.core_generation import CoreGeneration
+
+    return {"S": CoreGeneration(harness, s_provider, dialect or "").run_question}
 
 
 def _print_counts(summary: dict[str, Any]) -> None:

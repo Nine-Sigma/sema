@@ -1,5 +1,6 @@
 """What the build keeps from intake's concept spec and its import: the stated domains, the code
-lists and their roles, the reference columns, and each entity, declared join and inline list."""
+lists and their roles, the reference columns, and each entity with its definitions, declared
+join and inline list."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -85,7 +86,12 @@ def _entity_record(
     for entity in manifest_entities:
         name = entity["qualified_name"]
         properties = entity.get("properties") or []
-        entities.append(DictionaryEntity(name, tuple(p["name"] for p in properties)))
+        entities.append(DictionaryEntity(
+            name, tuple(p["name"] for p in properties),
+            tuple((p["name"], p["definition"]) for p in properties
+                  if (p.get("definition") or "").strip()),
+            _stated_description(entity.get("context_card") or {}),
+        ))
         joins += [
             DeclaredJoin(name, join["referenced_entity"],
                          tuple((local, remote) for local, remote in join["join_keys"]))
@@ -97,3 +103,10 @@ def _entity_record(
             for p in properties if p.get("decoded_values")
         ]
     return tuple(entities), tuple(joins), tuple(inline_lists)
+
+
+def _stated_description(card: dict[str, Any]) -> str | None:
+    """The card's description, unless it only repeats the entity's source name: the import
+    writes that name when the dictionary states no description."""
+    text = (card.get("description") or "").strip()
+    return text if text and text not in (card.get("curated_synonyms") or []) else None
