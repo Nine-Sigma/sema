@@ -158,7 +158,9 @@ def main(argv: list[str] | None = None) -> int:
 
     driver = _get_neo4j_driver(Neo4jConfig())
     try:
-        provider = CoreSContextProvider(driver, embedder=_embedder())
+        provider = CoreSContextProvider(driver, embedder=_embedder(),
+                                        budget_tokens=profile.knobs.budget_tokens,
+                                        estimate_tokens=harness.context.estimate_tokens)
         run_sealed_set(args.profile, args.arms, args.repetitions, model=model,
                        s_provider=provider, report=args.report, run_name=args.run_name)  # fmt: skip
     finally:

@@ -56,10 +56,10 @@ def test_with_a_budget_the_text_fits_and_core_generation_builds_the_uncut_prompt
     assert sco is not None and text == "\n".join(render_sections(sco, dialect))
     assert estimate(text) <= budget < estimate(unfitted)
     assert any(g.truncated for g in sco.governed_values) and "[truncated]" in text
+    assert all(g.values for g in sco.governed_values)  # a cut list keeps what fits
     bound = _prompt_budget(SimpleNamespace(budget=budget, text=text, tokens=estimate(text)))
     uncut = build_sql_prompt(sco, QUESTION, dialect, max_chars=len(unfitted) * 10)
-    assert build_sql_prompt(sco, QUESTION, dialect, **{"max_chars": bound["max_prompt_chars"]}
-                            ) == uncut  # fmt: skip
+    assert build_sql_prompt(sco, QUESTION, dialect, max_chars=bound["max_prompt_chars"]) == uncut
 
 
 def test_a_provider_built_with_no_budget_prunes_nothing() -> None:

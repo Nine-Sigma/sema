@@ -223,15 +223,21 @@ def dedup_artifacts(
 
     Keeps the highest-confidence artifact per identity.
     """
+    from sema.pipeline.context_utils import _is_term_hit  # context_utils imports this module
+
     seen: dict[tuple[str, ...], dict[str, Any]] = {}
+    term_hits: set[tuple[str, ...]] = set()
     for art in artifacts:
         key = _artifact_identity_key(art)
+        if art.get("type") == "value" and _is_term_hit(art):
+            term_hits.add(key)
         existing = seen.get(key)
         if existing is None or art.get(
             "confidence", 0.0
         ) > existing.get("confidence", 0.0):
             seen[key] = art
-    return list(seen.values())
+    # A term hit's code stays known as one when a more confident expansion of it wins.
+    return [{**art, "term_hit": True} if key in term_hits else art for key, art in seen.items()]
 
 
 def _artifact_identity_key(

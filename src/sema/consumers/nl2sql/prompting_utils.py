@@ -225,13 +225,13 @@ def _format_value(value: dict[str, str | None]) -> str:
 
 
 def _format_values_line(
-    values: list[dict[str, str | None]], max_values: int | None,
+    values: list[dict[str, str | None]], max_values: int | None, truncated: bool = False,
 ) -> str:
-    truncated = max_values is not None and len(values) > max_values
-    if truncated:
+    cut = max_values is not None and len(values) > max_values
+    if cut:
         values = values[:max_values]
     values_str = ", ".join(_format_value(v) for v in values)
-    suffix = " [truncated]" if truncated else ""
+    suffix = " [truncated]" if truncated or cut else ""
     return f"[{values_str}]{suffix}"
 
 
@@ -253,7 +253,7 @@ def _add_governed_values_section(
             "\nGOVERNED FILTER VALUES (use these exact values):"
         )
         for gv in authoritative:
-            line = _format_values_line(gv.values, max_values)
+            line = _format_values_line(gv.values, max_values, gv.truncated)
             parts.append(f"  {gv.table}.{gv.column}: {line}")
     _add_ambiguous_values_section(parts, sco, max_values)
 
@@ -272,7 +272,7 @@ def _add_ambiguous_values_section(
         "intent):"
     )
     for gv in ambiguous:
-        line = _format_values_line(gv.values, max_values)
+        line = _format_values_line(gv.values, max_values, gv.truncated)
         vocab = (
             f" (vocabulary: {gv.vocabulary})" if gv.vocabulary else ""
         )

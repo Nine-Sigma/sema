@@ -95,6 +95,8 @@ class GovernedValue(BaseModel):
     values: list[dict[str, str | None]] = Field(default_factory=list)
     vocabulary: str | None = None
     ambiguous: bool = False
+    truncated: bool = Field(default=False, exclude_if=lambda truncated: not truncated)
+    term_codes: list[str] = Field(default_factory=list, exclude_if=lambda codes: not codes)
 
 
 class ResolvedMetric(BaseModel):

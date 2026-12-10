@@ -361,17 +361,22 @@ def _build_metrics(
     ]
 
 
+def _is_term_hit(candidate: dict[str, Any]) -> bool:
+    """A value a term hit brought, or one a term hit's duplicate was merged into."""
+    return bool(candidate.get("term_hit")) or candidate.get("source") == "retrieval_term_expansion"
+
+
 def _build_governed_values(
     candidate_set: SemanticCandidateSet,
 ) -> list[GovernedValue]:
     """Group value candidates per column, keeping vocabulary and
     ambiguity apart so alternatives never merge into one value list."""
-    value_candidates = [
-        c for c in candidate_set.candidates if c.get("type") == "value"
-    ]
     GroupKey = tuple[str, str, str, str, bool]
     value_groups: dict[GroupKey, list[dict[str, str | None]]] = {}
-    for vc in value_candidates:
+    term_codes: dict[GroupKey, list[str]] = {}
+    for vc in candidate_set.candidates:
+        if vc.get("type") != "value":
+            continue
         key = (
             vc.get("property_name", ""),
             vc.get("column", ""),
@@ -382,17 +387,13 @@ def _build_governed_values(
         value_groups.setdefault(key, []).append(
             {"code": vc.get("code", ""), "label": vc.get("label", "")}
         )
+        term_codes.setdefault(key, []).extend([vc.get("code", "")] if _is_term_hit(vc) else [])
 
-    governed_values: list[GovernedValue] = []
-    for (prop_name, col, tbl, vocab, ambiguous), values in (
-        value_groups.items()
-    ):
-        governed_values.append(GovernedValue(
-            property_name=prop_name,
-            column=col,
-            table=tbl,
-            values=values,
-            vocabulary=vocab or None,
-            ambiguous=ambiguous,
-        ))
-    return governed_values
+    return [
+        GovernedValue(
+            property_name=prop_name, column=col, table=tbl, values=values,
+            vocabulary=vocab or None, ambiguous=ambiguous, term_codes=term_codes[key],
+        )
+        for key, values in value_groups.items()
+        for prop_name, col, tbl, vocab, ambiguous in [key]
+    ]
