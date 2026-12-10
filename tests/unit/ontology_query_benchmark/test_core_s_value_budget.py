@@ -62,6 +62,15 @@ def test_with_a_budget_the_text_fits_and_core_generation_builds_the_uncut_prompt
     assert build_sql_prompt(sco, QUESTION, dialect, max_chars=bound["max_prompt_chars"]) == uncut
 
 
+def test_a_budget_the_context_already_fits_changes_nothing() -> None:
+    unfitted = provider(crates())(QUESTION, never).text
+    fitting = provider(crates(), budget_tokens=estimate(unfitted) * 4, estimate_tokens=estimate)
+
+    assert fitting(QUESTION, never).text == unfitted
+    assert fitting.last_sco is not None
+    assert not any(g.truncated for g in fitting.last_sco.governed_values)
+
+
 def test_a_provider_built_with_no_budget_prunes_nothing() -> None:
     graph = crates()
     made = provider(graph)

@@ -223,7 +223,8 @@ def dedup_artifacts(
 
     Keeps the highest-confidence artifact per identity.
     """
-    from sema.pipeline.context_utils import _is_term_hit  # context_utils imports this module
+    # Imported here: context_utils imports this module.
+    from sema.pipeline.context_utils import _is_term_hit
 
     seen: dict[tuple[str, ...], dict[str, Any]] = {}
     term_hits: set[tuple[str, ...]] = set()

@@ -62,6 +62,8 @@ def fitted(sco: SemanticContextObject, question: str, budget_tokens: int,
            estimate_tokens: Callable[[str], int]) -> SemanticContextObject:  # fmt: skip
     """The SCO at the largest value budget whose whole prompt is within core generation's
     bound, which the rendered text's own characters per token set."""
+    if _overshoot(sco, question, budget_tokens, estimate_tokens) <= 0:
+        return sco
     total = sum(value_chars(g.values) for g in sco.governed_values)
     first_over = bisect_left(range(total + 1), True, key=lambda chars: _overshoot(
         fit_values(sco, chars), question, budget_tokens, estimate_tokens) > 0)
