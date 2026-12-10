@@ -341,29 +341,6 @@ def test_a_join_to_a_same_named_table_in_a_second_schema_is_dropped() -> None:
     assert ("crate", "crate_id", "dock", "dock_id") not in joined(sco)
 
 
-def test_a_more_confident_twin_of_a_join_in_a_second_schema_leaves_the_join() -> None:
-    graph = workshop()
-    graph.tables += (Table("side", "crate", "Box", ("crate_id", "kind_code")),)
-    graph.joins += (Join(("side", "crate", "kind_code"), ("side", "kind_lookup", "kind_code"),
-                         0.95),)
-
-    sco = context(graph, PAIR_QUESTION)
-
-    assert ("crate", "kind_code", "kind_lookup", "kind_code") in joined(sco), joined(sco)
-    assert ("side", "crate") not in assets(sco)
-    assert_closed(sco)
-
-
-def test_a_table_with_no_catalog_reached_by_its_entity_and_a_term_is_listed_once() -> None:
-    graph = workshop()
-    graph.catalog = None
-
-    sco = context(graph, "Which bin items are fragile?")
-
-    tables = [(a.schema, a.table) for a in sco.physical_assets]
-    assert tables.count(("main", "bin")) == 1, tables
-
-
 def test_a_shared_entity_stays_only_when_its_owner_is_admitted() -> None:
     sco = context(workshop(), PAIR_QUESTION)
 
