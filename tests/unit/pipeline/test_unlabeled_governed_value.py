@@ -31,11 +31,17 @@ def _value(code: str, label: str | None, ambiguous: bool) -> dict[str, Any]:
             "confidence": 0.9, "confidence_policy": "semantic"}
 
 
+def _entity() -> dict[str, Any]:
+    table, _ = REGION_COLUMN
+    return {"type": "entity", "name": table, "table": table, "confidence": 0.9,
+            "confidence_policy": "semantic"}
+
+
 def _candidates(ambiguous: bool) -> SemanticCandidateSet:
     members = [*LABELLED_REGIONS, (UNLABELLED_REGION, None)]
     return SemanticCandidateSet(
         query=VALUES_QUESTION,
-        candidates=[_value(code, label, ambiguous) for code, label in members],
+        candidates=[_entity(), *(_value(code, label, ambiguous) for code, label in members)],
     )
 
 
