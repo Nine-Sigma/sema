@@ -323,6 +323,17 @@ def test_a_bridge_between_two_admitted_tables_is_admitted_and_nothing_beside_it(
     assert_closed(sco)
 
 
+def test_a_bridge_takes_the_shortest_visible_chain_never_one_over_a_dropped_join() -> None:
+    graph = workshop()
+    graph.joins = tuple(j for j in graph.joins if "pallet" not in (j.left[1], j.right[1]))
+
+    sco = context(graph, PAIR_QUESTION)
+
+    assert {("main", "gate"), ("main", "yard")} <= assets(sco), assets(sco)
+    assert ("main", "ramp") not in assets(sco)
+    assert_closed(sco)
+
+
 def test_a_join_to_a_same_named_table_in_a_second_schema_is_dropped() -> None:
     sco = context(workshop(), PAIR_QUESTION)
 
