@@ -233,7 +233,7 @@ class RetrievalEngine:
                 "name": r.get("entity_name", entity_names[0]),
                 "table": r["table_name"],
                 "schema": r.get("schema_name", ""),
-                "catalog": r.get("catalog") or "",
+                "catalog": r.get("catalog", ""),
                 "description": None,
                 "confidence": 0.8,
                 "source": "retrieval",

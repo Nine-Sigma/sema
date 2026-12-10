@@ -64,11 +64,14 @@ def in_stable_order(rows: list[dict[str, Any]], *fields: str) -> list[dict[str, 
 
 def physical_row_in_order(row: dict[str, Any]) -> dict[str, Any]:
     """A physical mapping row with its columns, their label sources and its shared entities
-    in name order; a column has no ordinal."""
+    in name order; a column has no ordinal. A relation with no catalog names it ""."""
     columns = sorted(
         row.get("columns", []), key=lambda c: (c.get("column") or "", c.get("property") or ""),
     )
-    ordered = {**row, "columns": [_labels_in_order(c) for c in columns]}
+    ordered = {
+        **row, "catalog": row.get("catalog") or "",
+        "columns": [_labels_in_order(c) for c in columns],
+    }
     if row.get("shared_entities"):
         ordered["shared_entities"] = sorted(
             (_least_owner(s) for s in row["shared_entities"]), key=_shared_entity_key)
@@ -267,15 +270,7 @@ def _artifact_identity_key(
         relation = (art.get("catalog", ""), art.get("schema", ""), art.get("table", ""))
         return (art_type, *relation, art.get("name", ""), *art.get("depends_on", []))
     if art_type == "join":
-        return (
-            art_type,
-            art.get("from_table", ""),
-            art.get("to_table", ""),
-            # Predicates name tables bare: a join's twin in another schema differs only here.
-            *sorted(".".join(e.get(k) or "" for k in ("catalog", "schema", "table"))
-                    for e in art.get("endpoints") or []),
-            _serialize_join_shape(art),
-        )
+        return _join_identity_key(art)
     if art_type == "metric":
         return (art_type, art.get("name", ""))
     if art_type == "term":
@@ -303,6 +298,18 @@ def _artifact_identity_key(
             art.get("parent_code", ""),
         )
     return (art_type, art.get("text", art.get("name", "")))
+
+
+def _join_identity_key(art: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        "join",
+        art.get("from_table", ""),
+        art.get("to_table", ""),
+        # Predicates name tables bare: a join's twin in another schema differs only here.
+        *sorted(".".join(e.get(k) or "" for k in ("catalog", "schema", "table"))
+                for e in art.get("endpoints") or []),
+        _serialize_join_shape(art),
+    )
 
 
 def _serialize_join_shape(art: dict[str, Any]) -> str:
