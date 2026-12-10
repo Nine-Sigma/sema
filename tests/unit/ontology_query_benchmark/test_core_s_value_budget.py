@@ -5,7 +5,9 @@ prompt bound leaves the prompt uncut. With no budget the provider prunes nothing
 
 from __future__ import annotations
 
+import dataclasses
 import math
+import sys
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -17,6 +19,7 @@ from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
 from sema.pipeline.context import prune_to_sco
 from showcase.ontology_query_benchmark.core_generation import _prompt_budget
 from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider
+from showcase.ontology_query_benchmark.sealed_set_utils import DialectFrame
 from tests.unit.pipeline.test_sco_closure import Graph, Table
 
 pytestmark = pytest.mark.unit
@@ -82,3 +85,37 @@ def test_a_provider_built_with_no_budget_prunes_nothing() -> None:
     assert text == "\n".join(render_sections(expected, DuckDBConnector.sql_dialect or ""))
     assert made.last_sco is not None
     assert not any(getattr(g, "truncated", False) for g in made.last_sco.governed_values)
+
+
+@dataclasses.dataclass(frozen=True)
+class Built:
+    text: str
+    tokens: int = 0
+    dialect: str = ""
+
+
+@pytest.mark.parametrize("chars_per_token", [3, 4])
+def test_with_a_frame_the_framed_bound_core_generation_computes_never_cuts_the_prompt(
+    chars_per_token: int,
+) -> None:
+    def estimate(text: str) -> int:
+        return math.ceil(len(text) / chars_per_token)
+
+    dialect = DuckDBConnector.sql_dialect or ""
+    harness = SimpleNamespace(context=SimpleNamespace(estimate_tokens=estimate))
+    frame = DialectFrame(harness, lambda _: None, dialect).framed
+    full = estimate(provider(crates())(QUESTION, never).text)
+
+    over = []
+    for budget in range(full // 3, full // 3 + 200):
+        fitting = provider(crates(), budget_tokens=budget, estimate_tokens=estimate, frame=frame)
+        text = fitting(QUESTION, never).text
+        framed = DialectFrame(harness, lambda _, t=text: Built(t), dialect)(QUESTION)
+        bound = _prompt_budget(SimpleNamespace(budget=budget, text=framed.text,
+                                               tokens=framed.tokens))["max_prompt_chars"]
+        assert fitting.last_sco is not None and estimate(text) <= budget
+        prompt = build_sql_prompt(fitting.last_sco, QUESTION, dialect, max_chars=sys.maxsize)
+        if len(prompt) > bound:
+            over.append(budget)
+
+    assert over == []
