@@ -230,7 +230,7 @@ def _property_owners(
             "name": entity_name,
             "table": r.get("table_name", ""),
             "schema": r.get("schema_name", ""),
-            "catalog": r.get("catalog", ""),
+            "catalog": r.get("catalog") or "",
             "description": None,
             "confidence": (
                 hit.get("confidence", 0.5)

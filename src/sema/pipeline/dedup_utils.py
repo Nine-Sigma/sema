@@ -271,6 +271,9 @@ def _artifact_identity_key(
             art_type,
             art.get("from_table", ""),
             art.get("to_table", ""),
+            # Predicates name tables bare: a join's twin in another schema differs only here.
+            *sorted(".".join(e.get(k) or "" for k in ("catalog", "schema", "table"))
+                    for e in art.get("endpoints") or []),
             _serialize_join_shape(art),
         )
     if art_type == "metric":
