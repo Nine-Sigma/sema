@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from sema.log import logger
+from sema.consumers.nl2sql.anchor_member_utils import add_anchor_members_section
 from sema.consumers.nl2sql.prompting_utils import (
     _add_ancestry_section,
     _add_dialect_notes,
@@ -72,6 +73,7 @@ def render_sections(sco: SemanticContextObject, dialect: str) -> list[str]:
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
     _add_governed_values_section(parts, sco)
+    add_anchor_members_section(parts, sco)
     _add_metrics_section(parts, sco)
     _add_ancestry_section(parts, sco)
     _add_result_shape(parts, sco)
@@ -87,12 +89,12 @@ def _truncate_prompt(
 ) -> str:
     """Truncate in strict order until prompt fits budget.
 
-    Cut order: (1) definitions, (2) counted column facts, (3) governed values,
-    (4) hierarchy, (5) semantic annotations, (6) metrics, (7) column lists,
-    (8) dialect notes. Each cut keeps every cut before it.
+    Cut order: (1) definitions and anchor members, (2) counted column facts,
+    (3) governed values, (4) hierarchy, (5) semantic annotations, (6) metrics,
+    (7) column lists, (8) dialect notes. Each cut keeps every cut before it.
     """
     cuts: tuple[dict[str, Any], ...] = (
-        {},  # `_build_with_cuts` renders no definition at any step
+        {},  # `_build_with_cuts` renders no definition and no anchor member at any step
         {"facts": False},
         {"max_values": 5},
         {"max_values": None, "skip_values": True},
@@ -125,7 +127,8 @@ def _build_with_cuts(
     skip_dialect: bool = False,
     facts: bool = True,
 ) -> str:
-    """Build prompt with selective section omission; it never renders a definition."""
+    """Build prompt with selective section omission; it never renders a definition or an
+    anchor member."""
     parts: list[str] = [
         f"You are a SQL expert for {_dialect_label(dialect)}. "
         "Generate a SQL query using ONLY the tables, columns, "
