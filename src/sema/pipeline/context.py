@@ -13,6 +13,7 @@ from sema.models.context import (
     SemanticCandidateSet,
     SemanticContextObject,
 )
+from sema.pipeline.closure_utils import close_context
 from sema.pipeline.context_utils import (
     _apply_visibility_policy,
     _build_ancestry,
@@ -39,19 +40,21 @@ def prune_to_sco(
     visible_set = SemanticCandidateSet(
         query=candidate_set.query, candidates=visible_candidates
     )
-    entity_candidates = _filter_entity_candidates(visible_set, max_entities)
+    entity_candidates, closed_set = close_context(
+        visible_set, _filter_entity_candidates(visible_set, max_entities),
+    )
     entities, physical_assets = _build_entities_and_assets(entity_candidates)
-    join_paths = _build_join_paths(visible_set, max_joins)
-    governed_values = _build_governed_values(visible_set)
-    ancestry = _build_ancestry(visible_set)
-    hierarchy_anchors = _build_hierarchy_anchors(visible_set)
-    metrics = _build_metrics(visible_set)
+    join_paths = _build_join_paths(closed_set, max_joins)
+    governed_values = _build_governed_values(closed_set)
+    ancestry = _build_ancestry(closed_set)
+    hierarchy_anchors = _build_hierarchy_anchors(closed_set)
+    metrics = _build_metrics(closed_set)
 
     return SemanticContextObject(
         entities=entities,
         metrics=metrics,
         physical_assets=physical_assets,
-        column_matches=_build_column_matches(visible_set, physical_assets),
+        column_matches=_build_column_matches(closed_set, physical_assets),
         join_paths=join_paths,
         governed_values=governed_values,
         ancestry=ancestry,

@@ -254,10 +254,11 @@ def _artifact_identity_key(
     if art_type == "value":
         return (
             art_type,
-            art.get("table", ""),
-            art.get("column", ""),
-            art.get("code", ""),
+            *(art.get(k) or "" for k in ("catalog", "schema", "table", "column", "code")),
         )
+    if art_type == "closure":
+        relation = (art.get("catalog", ""), art.get("schema", ""), art.get("table", ""))
+        return (art_type, *relation, art.get("name", ""), *art.get("depends_on", []))
     if art_type == "join":
         return (
             art_type,

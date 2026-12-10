@@ -8,6 +8,7 @@ from sema.log import logger
 from sema.models.hierarchy_anchor import HierarchyAnchorConfig
 from sema.models.constants import MATCH_TYPE_BOOST
 from sema.models.context import SemanticCandidateSet
+from sema.pipeline.closure_utils import closure_candidates
 from sema.pipeline.term_expansion_utils import keep_asked_ancestry
 from sema.pipeline.retrieval_utils import (
     _dedup_artifacts,
@@ -258,6 +259,8 @@ class RetrievalEngine:
                 "property_name": v.get("property", ""),
                 "column": v.get("column", ""),
                 "table": v.get("table", ""),
+                "schema": v.get("schema", ""),
+                "catalog": v.get("catalog", ""),
                 "code": v.get("code", ""),
                 "label": v.get("label", ""),
                 "status": parent.get("status", "auto"),
@@ -326,6 +329,8 @@ class RetrievalEngine:
             all_candidates.extend(
                 self._expand_entity_hits(entity_names)
             )
+
+        all_candidates.extend(closure_candidates(self, question, all_candidates))
 
         # Phase 4: Artifact deduplication
         all_candidates = keep_asked_ancestry(
