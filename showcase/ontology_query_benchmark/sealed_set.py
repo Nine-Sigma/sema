@@ -153,14 +153,18 @@ def main(argv: list[str] | None = None) -> int:
                        s_provider=None, report=args.report, run_name=args.run_name)  # fmt: skip
         return 0
     from sema.cli_factories import _get_neo4j_driver
+    from sema.connectors.duckdb import DuckDBConnector
     from sema.models.config import Neo4jConfig
     from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider
 
+    # The frame run_sealed_set puts on arm S, so the fit meets core generation's framed bound.
+    frame = su.DialectFrame(harness, lambda _: None, DuckDBConnector.sql_dialect).framed
     driver = _get_neo4j_driver(Neo4jConfig())
     try:
         provider = CoreSContextProvider(driver, embedder=_embedder(),
                                         budget_tokens=profile.knobs.budget_tokens,
-                                        estimate_tokens=harness.context.estimate_tokens)
+                                        estimate_tokens=harness.context.estimate_tokens,
+                                        frame=frame)
         run_sealed_set(args.profile, args.arms, args.repetitions, model=model,
                        s_provider=provider, report=args.report, run_name=args.run_name)  # fmt: skip
     finally:

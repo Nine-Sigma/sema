@@ -174,11 +174,16 @@ class DialectFrame:
         """The cost of the S provider's embedding calls for its last context."""
         return float(getattr(self.context, "last_embedding_usd", 0.0))
 
+    def framed(self, text: str) -> str:
+        """The text as this frame sends it: the harness's own dialect note dropped, this
+        frame's note first."""
+        own = getattr(self.harness.context, "ARM_A_NOTE", None)
+        body = text.replace(f"{own}\n\n", "", 1) if own else text
+        return f"{self.note}\n\n{body}"
+
     def __call__(self, question: str) -> Any:
         built = self.context(question)
-        own = getattr(self.harness.context, "ARM_A_NOTE", None)
-        body = built.text.replace(f"{own}\n\n", "", 1) if own else built.text
-        text = f"{self.note}\n\n{body}"
+        text = self.framed(built.text)
         return dataclasses.replace(built, dialect=self.name, text=text,
                                    tokens=self.harness.context.estimate_tokens(text))
 
