@@ -5,8 +5,11 @@ The cases run over the neutral stand-in graph of `test_sco_closure`. No model is
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
+from sema.graph.queries import CypherQueries
 from tests.unit.pipeline.test_sco_closure import (
     PAIR_QUESTION,
     Join,
@@ -39,6 +42,26 @@ def test_a_table_with_no_catalog_reached_by_its_entity_and_a_term_is_listed_once
     graph.catalog = None
 
     sco = context(graph, "Which bin items are fragile?")
+
+    tables = [(a.schema, a.table) for a in sco.physical_assets]
+    assert tables.count(("main", "bin")) == 1, tables
+
+
+def test_a_table_with_no_catalog_reached_by_an_alias_is_listed_once() -> None:
+    graph = workshop()
+    graph.catalog = None
+    answer = graph.run_query
+    alias = {"text": "receptacle", "target_name": "Bin", "confidence": 0.9, "status": "auto"}
+
+    def run_query(query: str, **p: Any) -> list[dict[str, Any]]:
+        if query == CypherQueries.lexical_search_aliases():
+            return [{"node": alias}] if p["token"] == "receptacle" else []
+        if query == CypherQueries.dereference_alias():
+            return [{"target_name": "Bin", "target_labels": ["Entity"]}]
+        return answer(query, **p)
+
+    graph.run_query = run_query  # type: ignore[method-assign]
+    sco = context(graph, "Which receptacle items are fragile?")
 
     tables = [(a.schema, a.table) for a in sco.physical_assets]
     assert tables.count(("main", "bin")) == 1, tables
