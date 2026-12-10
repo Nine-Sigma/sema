@@ -70,6 +70,7 @@ class Graph:
     definitions: dict[Place, str] = field(default_factory=dict)
     shared: dict[Relation, tuple[tuple[str, Relation], ...]] = field(default_factory=dict)
     codes: dict[Place, tuple[str, ...]] = field(default_factory=dict)
+    catalog: str | None = CATALOG
     asked: list[str] = field(default_factory=list)
 
     def _entities(self, token: str) -> list[dict[str, Any]]:
@@ -94,7 +95,7 @@ class Graph:
             (schema, name, named), grade = self.labels[place]
             via = [{"left_table": table.name, "left_column": column,
                     "right_table": name, "right_column": column}]
-            labels.append({"catalog": CATALOG, "schema": schema, "table": name,
+            labels.append({"catalog": self.catalog, "schema": schema, "table": name,
                            "column": named, "verification": grade, "via": [json.dumps(via)]})
         coded = place in self.codes
         return {"property": prop, "column": column, "data_type": "string",
@@ -102,25 +103,25 @@ class Graph:
                 "definition": self.definitions.get(place), "labels": labels}
 
     def _physical(self, p: dict[str, Any]) -> list[dict[str, Any]]:
-        return [{"table_name": t.name, "schema_name": t.schema, "catalog": CATALOG,
+        return [{"table_name": t.name, "schema_name": t.schema, "catalog": self.catalog,
                  "columns": [self._column(t, c) for c in t.columns], "owner": True,
                  "shared_entities": [
                      {"entity": entity, "key_columns": ["id"], "verification": PROVEN,
-                      "owners": [{"catalog": CATALOG, "schema": o[0], "table": o[1]}]}
+                      "owners": [{"catalog": self.catalog, "schema": o[0], "table": o[1]}]}
                      for entity, o in self.shared.get((t.schema, t.name), ())]}
                 for t in self.tables if t.entity == p["entity_name"]]
 
     def _on_table(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"entity_name": t.entity} for t in self.tables
                 if (t.schema, t.name) == (p["schema_name"], p["table_name"])
-                and p.get("catalog") in (None, CATALOG)]
+                and p.get("catalog") in (None, self.catalog)]
 
     def _joins(self, query: str, p: dict[str, Any]) -> list[dict[str, Any]]:
         rows = []
         for i, j in enumerate(self.joins):
             pred = {"left_table": j.left[1], "left_column": j.left[2],
                     "right_table": j.right[1], "right_column": j.right[2]}
-            ends = [{"catalog": CATALOG, "schema": s, "table": t}
+            ends = [{"catalog": self.catalog, "schema": s, "table": t}
                     for s, t, _ in (j.left, j.right)]
             row = {"id": f"j{i}", "name": f"j{i}", "join_predicates": json.dumps([pred]),
                    "hop_count": 1, "cardinality_hint": None, "sql_snippet": None,
@@ -132,7 +133,7 @@ class Graph:
 
     def _value_sets(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"value_set_name": f"{c}_values", "column_name": c, "table_name": t,
-                 "schema_name": s, "catalog": CATALOG}
+                 "schema_name": s, "catalog": self.catalog}
                 for term in self.terms if term.code == p["code"] for s, t, c in term.members]
 
     def _anchors(self, p: dict[str, Any]) -> list[dict[str, Any]]:
@@ -338,6 +339,29 @@ def test_a_join_to_a_same_named_table_in_a_second_schema_is_dropped() -> None:
     sco = context(workshop(), PAIR_QUESTION)
 
     assert ("crate", "crate_id", "dock", "dock_id") not in joined(sco)
+
+
+def test_a_more_confident_twin_of_a_join_in_a_second_schema_leaves_the_join() -> None:
+    graph = workshop()
+    graph.tables += (Table("side", "crate", "Box", ("crate_id", "kind_code")),)
+    graph.joins += (Join(("side", "crate", "kind_code"), ("side", "kind_lookup", "kind_code"),
+                         0.95),)
+
+    sco = context(graph, PAIR_QUESTION)
+
+    assert ("crate", "kind_code", "kind_lookup", "kind_code") in joined(sco), joined(sco)
+    assert ("side", "crate") not in assets(sco)
+    assert_closed(sco)
+
+
+def test_a_table_with_no_catalog_reached_by_its_entity_and_a_term_is_listed_once() -> None:
+    graph = workshop()
+    graph.catalog = None
+
+    sco = context(graph, "Which bin items are fragile?")
+
+    tables = [(a.schema, a.table) for a in sco.physical_assets]
+    assert tables.count(("main", "bin")) == 1, tables
 
 
 def test_a_shared_entity_stays_only_when_its_owner_is_admitted() -> None:
