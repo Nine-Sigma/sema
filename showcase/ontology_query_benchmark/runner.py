@@ -127,6 +127,8 @@ def run_slot(slot: Slot, question: Any, runtime: Any, model: Any, contract: scor
         "response_excerpt": None if record["sql"] else _excerpt(meter.last_reply),
         "earliest_failure_stage": _earliest_stage(record, applied, outcome),
         "request_estimates": meter.request_estimates, "embedding_calls": meter.embedding_calls,
+        "history": [{"step": a.get("step"), "error_class": a.get("error_class"),
+                     "errors": a.get("errors", [])} for a in attempts],
     }  # fmt: skip
 
 

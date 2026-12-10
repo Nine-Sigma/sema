@@ -12,7 +12,11 @@ from showcase.ontology_query_benchmark import runner, scorer
 from showcase.ontology_query_benchmark import runner_utils as ru
 from showcase.ontology_query_benchmark.core_generation import CoreGeneration
 from showcase.ontology_query_benchmark.profile import Profile
-from tests.unit.ontology_query_benchmark.runner_env import FakeExecutor, FakeModel, s_provider
+from tests.unit.ontology_query_benchmark.runner_env import (
+    FakeExecutor,
+    FakeModel,
+    s_provider,
+)
 from tests.unit.ontology_query_benchmark.test_runner import run_r01, settings
 from tests.unit.ontology_query_benchmark.test_sealed_set_core_generation import (
     COUNT,
@@ -64,8 +68,7 @@ def test_a_receipt_holds_the_step_class_and_errors_of_every_attempt_in_order(
     assert [h["errors"] for h in history[1:]] == [
         ["SQL runtime error: name the output columns; no SELECT *"],
         ["SQL runtime error: Binder Error: boom"],
-        [f"SQL runtime error: result column '{DENIED}' is an identifier; "
-         "return aggregates only"],
+        [f"SQL runtime error: result column '{DENIED}' is an identifier; return aggregates only"],
         []]
     assert receipt["repairs"] == len(history) - 1 == 4
 
