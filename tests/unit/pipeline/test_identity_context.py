@@ -324,7 +324,7 @@ def test_an_owner_false_edge_brings_no_table_and_an_l2_edge_still_maps() -> None
 
 
 def test_the_graph_read_forms_reach_the_section() -> None:
-    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, null_key_rows=2))
     graph = MappingGraph({"Hull": hull_rows(), "Crane": [crane]}, ["Hull", "Crane"])
 
     body = section_lines(context(graph, QUESTION))
@@ -336,13 +336,21 @@ def test_the_graph_read_forms_reach_the_section() -> None:
 @pytest.mark.parametrize("grade", ["open", "rejected"])
 def test_an_open_or_rejected_fact_renders_nothing(grade: str) -> None:
     hull = hull_rows(table_key_verification=grade)[0] | owner_edge(HULL_IDENTITY, grade)
-    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, null_key_rows=2))
     graph = MappingGraph({"Hull": [hull], "Crane": [crane]}, ["Hull", "Crane"])
 
     body = section_lines(context(graph, QUESTION))
 
     assert not [line for line in body if line.startswith(f"{fqn('hull_rev')}:")]
-    assert EXPECTED_SECTION[4] in body, "a supported fact beside it still renders"
+    assert EXPECTED_SECTION[4] in body, "a proven fact beside it still renders"
+
+
+def test_a_supported_identity_renders_nothing() -> None:
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+
+    body = section_lines(context(MappingGraph({"Crane": [crane]}, ["Crane"]), QUESTION))
+
+    assert not [line for line in body if line.startswith(f"{fqn('crane_rev')}:")]
 
 
 BASE_GRAPH_RENDER = [
