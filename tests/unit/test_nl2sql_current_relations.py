@@ -229,3 +229,17 @@ def test_a_share_line_drops_its_row_pick_only_where_its_root_compiled(
     line = share_line(context.model_copy(update={"entities": entities}))
 
     assert ("picks one row" in line) is picks
+
+
+@pytest.mark.parametrize(("null_key_rows", "picks"), [(None, False), (1, True)])
+def test_an_entity_line_drops_its_row_pick_only_where_its_root_compiled(
+    null_key_rows: int | None, picks: bool,
+) -> None:
+    context = grain_sco()
+    entities = [e.model_copy(update={"null_key_rows": null_key_rows}) if e.name == "Sail" else e
+                for e in context.entities]
+
+    lines = render_sections(context.model_copy(update={"entities": entities}), DIALECT)
+
+    (line,) = [x for x in lines if x.strip().startswith(f"{fqn('sail_rev')}: several rows")]
+    assert ("picks one row" in line) is picks
