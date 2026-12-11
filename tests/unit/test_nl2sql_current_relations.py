@@ -65,7 +65,14 @@ def run(database: Path, sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
         return [d[0] for d in cursor.description], sorted(cursor.fetchall())
 
 
-def latest_rows(table: str, key: tuple[str, ...], by: str) -> dict[tuple[Any, ...], dict[str, Any]]:
+def listed(context: SemanticContextObject, table: str) -> list[str]:
+    (asset,) = [a for a in context.physical_assets if a.table == table]
+    return list(asset.columns)
+
+
+def latest_rows(
+    table: str, key: tuple[str, ...], by: str,
+) -> dict[tuple[Any, ...], dict[str, Any]]:
     return {k: max(held, key=lambda r: r[by]) for k, held in key_groups(table, key).items()}
 
 
@@ -75,7 +82,7 @@ def inlined(context: SemanticContextObject, sql: str) -> str:
 
 
 def test_the_root_and_its_version_scoped_child_compile_and_nothing_else() -> None:
-    assert names(grain_sco()) == [ROOT, CHILD]
+    assert names(grain_sco()) == sorted([ROOT, CHILD])
 
 
 def test_the_root_relation_holds_the_greatest_version_row_of_each_key(tmp_path: Path) -> None:
@@ -84,22 +91,28 @@ def test_the_root_relation_holds_the_greatest_version_row_of_each_key(tmp_path: 
 
     columns, rows = run(database, inlined(context, f"SELECT * FROM {ROOT}"))
 
-    kept = [c for c in GRAIN["plan_rev"].column_names if c != DENIED]
+    kept = listed(context, "plan_rev")
     expected = sorted(tuple(r[c] for c in kept)
                       for r in latest_rows("plan_rev", ("plan_no",), "rev_no").values())
+    assert DENIED not in kept and set(kept) == set(GRAIN["plan_rev"].column_names) - {DENIED}
     assert (columns, rows) == (kept, expected)
 
 
 def test_the_child_relation_holds_its_rows_at_the_current_version(tmp_path: Path) -> None:
-    database = write_grain_database(tmp_path)
-    current = {(k[0], r["rev_no"]) for k, r in latest_rows("plan_rev", ("plan_no",), "rev_no").items()}
+    context, database = grain_sco(), write_grain_database(tmp_path)
+    current = {(k[0], r["rev_no"])
+               for k, r in latest_rows("plan_rev", ("plan_no",), "rev_no").items()}
 
-    columns, rows = run(database, inlined(grain_sco(), f"SELECT * FROM {CHILD}"))
+    columns, rows = run(database, inlined(context, f"SELECT * FROM {CHILD}"))
 
-    expected = sorted(row for row in GRAIN["plan_line"].rows if (row[1], row[2]) in current)
-    assert columns == list(GRAIN["plan_line"].column_names)
+    kept = listed(context, "plan_line")
+    named = [dict(zip(GRAIN["plan_line"].column_names, row, strict=True))
+             for row in GRAIN["plan_line"].rows]
+    expected = sorted(tuple(r[c] for c in kept) for r in named
+                      if (r["plan_no"], r["rev_no"]) in current)
+    assert columns == kept
     assert rows == expected
-    assert 2 not in {row[1] for row in rows}, "the older-version decoy's key has no row"
+    assert 2 not in {row[kept.index("plan_no")] for row in rows}, "the older-version decoy"
 
 
 @pytest.mark.parametrize("denied", [DENIED_V, "plan_no"])

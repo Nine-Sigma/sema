@@ -6,6 +6,7 @@ from typing import Any
 
 from sema.log import logger
 from sema.consumers.nl2sql.anchor_member_utils import add_anchor_members_section
+from sema.consumers.nl2sql.current_relations import current_relations
 from sema.consumers.nl2sql.prompting_utils import (
     _add_ancestry_section,
     _add_dialect_notes,
@@ -74,6 +75,7 @@ def render_sections(
     _add_table_definitions(parts, sco)
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
+    _add_current_relations_section(parts, sco)
     _add_governed_values_section(parts, sco)
     add_anchor_members_section(parts, sco)
     _add_metrics_section(parts, sco)
@@ -81,6 +83,26 @@ def render_sections(
     _add_result_shape(parts, sco)
     _add_dialect_notes(parts, dialect)
     return parts
+
+
+def _add_current_relations_section(parts: list[str], sco: SemanticContextObject) -> None:
+    """Each current relation beside its raw table, with a child's join to its root's; no cut
+    removes it."""
+    relations = current_relations(sco)
+    if not relations:
+        return
+    roots = {r.root: r.name for r in relations if r.is_root}
+    parts.append("\nCURRENT RELATIONS (each is defined for you: read it by its name alone):")
+    for r in relations:
+        key = ", ".join(r.key)
+        if r.is_root:
+            parts.append(f"  {r.name}: the row of {r.table} with the greatest {r.version} "
+                         f"of each {key}")
+            continue
+        root = roots[r.root]
+        on = " AND ".join(f"{r.name}.{c} = {root}.{k}" for c, k in zip(r.match[:-1], r.key, strict=True))
+        parts.append(f"  {r.name}: the rows of {r.table} at the greatest {r.version} of each "
+                     f"{key} in {r.root}; join {root} on {on}")
 
 
 def _truncate_prompt(
@@ -143,6 +165,7 @@ def _build_with_cuts(
     )
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
+    _add_current_relations_section(parts, sco)
     if not skip_values:
         _add_governed_values_section(
             parts, sco, max_values=max_values,

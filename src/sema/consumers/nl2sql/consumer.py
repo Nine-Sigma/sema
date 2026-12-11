@@ -15,7 +15,11 @@ from sema.consumers.base import (
     ConsumerResult,
     ContextProfile,
 )
-from sema.consumers.nl2sql.one_row import one_row_rejections
+from sema.consumers.nl2sql.current_relations import (
+    CurrentRelation,
+    current_relations,
+    inline,
+)
 from sema.models.context import SemanticContextObject
 
 
@@ -23,8 +27,7 @@ from sema.models.context import SemanticContextObject
 class PlanAttempt:
     """One generation: its statement, and the step that refused it, if any.
 
-    `step` is "model", "validation", "one_row" or "runtime"; None for an accepted
-    statement.
+    `step` is "model", "validation" or "runtime"; None for an accepted statement.
     """
 
     sql: str = ""
@@ -128,13 +131,10 @@ class NL2SQLConsumer:
             max_chars=self.max_prompt_chars,
         )
         history: list[PlanAttempt] = []
+        relations = current_relations(sco)
         for _ in range(self.max_repairs + 1):
-            # The one-row hint is conditional: it is given once, while a repair remains.
-            one_row = len(history) < self.max_repairs and not any(
-                a.step == "one_row" for a in history
-            )
             attempt = self._attempt(
-                prompt + _repair_feedback(history), sco, deps, one_row,
+                prompt + _repair_feedback(history), sco, deps, relations,
             )
             history.append(attempt)
             if attempt.step is None:
@@ -154,10 +154,11 @@ class NL2SQLConsumer:
         prompt: str,
         sco: SemanticContextObject,
         deps: ConsumerDeps,
-        one_row: bool,
+        relations: list[CurrentRelation],
     ) -> PlanAttempt:
-        """One generation and its checks. Only the model call and the runtime call are
-        guarded: an error raised by a check is a defect and must surface."""
+        """One generation, with the current relations it reads inlined, and its checks.
+        Only the model call and the runtime call are guarded: an error raised by a check is
+        a defect and must surface."""
         from sema.consumers.nl2sql.validation import (
             validate_sql_against_sco,
         )
@@ -166,13 +167,10 @@ class NL2SQLConsumer:
             response = deps.llm.invoke(prompt)  # type: ignore[union-attr]
         except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
             return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
-        sql = _extract_sql(response)
+        sql = inline(_extract_sql(response), relations, self.dialect)
         errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
         if errors:
             return PlanAttempt(sql, "validation", errors)
-        hints = one_row_rejections(sql, sco.entities, self.dialect) if one_row else []
-        if hints:
-            return PlanAttempt(sql, "one_row", hints)
         if deps.sql_runtime is None:
             return PlanAttempt(sql)
         try:
@@ -223,9 +221,6 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
     if refused is None:
         return ""
     listed = "\n".join(f"- {e}" for e in refused.errors)
-    if refused.step == "one_row":
-        # The hint is conditional, so it must not read as an order to change the statement.
-        return f"\n\nPrevious SQL:\n{refused.sql}\n\nCheck it before it runs:\n{listed}"
     return (
         f"\n\nPrevious SQL:\n{refused.sql}\n\nIt had errors:\n{listed}"
         "\n\nPlease fix and try again."
