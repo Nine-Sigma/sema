@@ -133,7 +133,9 @@ def _column_notes(
 ) -> list[str]:
     typed = semantic and prop.semantic_type != "free_text"
     stated = prop.description if define else None
-    return [*([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
+    declared = prop.data_type if facts else None
+    return [*([f"type: {declared}"] if declared else []),
+            *([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
             *(fact_notes(prop) if facts else []),
             *([f"definition: {_one_line(stated)}"] if stated else [])]
 

@@ -42,6 +42,8 @@ class ResolvedProperty(BaseModel):
     zero_share: float | None = Field(default=None, exclude_if=lambda v: v is None)
     # The entities whose every row holds one value of this column.
     constant_per: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    # Rendered in the prompt only: a serialized context stays as it was.
+    data_type: str | None = Field(default=None, exclude=True)
 
 
 class ResolvedEntity(BaseModel):
