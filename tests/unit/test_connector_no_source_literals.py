@@ -68,6 +68,7 @@ UNIT_FILES = tuple(
         "pipeline/context.py",
         "pipeline/context_utils.py",
         "pipeline/closure_utils.py",
+        "pipeline/entity_identity_utils.py",
         "pipeline/value_budget.py",
         "models/context.py",
         "consumers/nl2sql/consumer.py",
