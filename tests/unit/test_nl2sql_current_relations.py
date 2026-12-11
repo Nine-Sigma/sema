@@ -183,6 +183,20 @@ def test_the_prompt_lists_each_relation_beside_its_raw_table_at_every_cut(max_ch
     assert f"{CHILD}.sail_no = {ROOT}.sail_no" in lines[CHILD]
 
 
+@pytest.mark.parametrize("dialect", ["duckdb", "databricks"])
+def test_the_prompt_prefers_each_relation_and_reads_it_by_its_bare_name(dialect: str) -> None:
+    exception = ", except for CURRENT RELATIONS, which are read by their bare name"
+    prompt = build_sql_prompt(grain_sco(), "Which sail?", dialect=dialect)
+    plain = build_sql_prompt(grain_sco(denied=DENIED_V), "Which sail?", dialect=dialect)
+
+    qualified = [line for line in prompt.splitlines() if "catalog.schema.table" in line]
+    assert "Each has the same columns as its raw table." in prompt
+    assert "Unless the question asks for history across versions, read the cur_* relation by " \
+        "its bare name instead of the raw table." in prompt
+    assert len(qualified) == 2 and all(line.endswith(exception) for line in qualified)
+    assert "bare name" not in plain and "except for" not in plain
+
+
 def test_a_context_with_no_root_renders_no_relation_and_plans_as_written() -> None:
     context = grain_sco(denied=DENIED_V)
     sql = "SELECT sail_no FROM fixident.yard.sail_rev"
