@@ -104,3 +104,29 @@ def test_no_hint_is_given_when_no_repair_remains() -> None:
     plan, _ = _plan(K_ONLY, max_repairs=0)
 
     assert (plan.valid, [a.step for a in plan.history]) == (True, [None])
+
+
+@pytest.mark.parametrize("max_repairs", [1, 2])
+def test_a_hinted_statement_stands_when_every_later_reply_fails_validation(
+    max_repairs: int,
+) -> None:
+    invalid = f"SELECT nope FROM {T}.sail_rev"
+
+    plan, _ = _plan(K_ONLY, *[invalid] * max_repairs, max_repairs=max_repairs)
+
+    assert [a.step for a in plan.history] == ["join", *["validation"] * max_repairs]
+    assert (plan.valid, plan.sql, plan.errors) == (True, K_ONLY, [])
+
+
+def test_a_hinted_statement_the_runtime_refuses_does_not_stand() -> None:
+    llm = MagicMock()
+    replies = (K_ONLY, f"SELECT nope FROM {T}.sail_rev")
+    llm.invoke.side_effect = [MagicMock(content=r) for r in replies]
+    runtime = MagicMock()
+    runtime.explain.side_effect = RuntimeError("no such table")
+
+    plan = NL2SQLConsumer(dialect=DIALECT, max_repairs=1).plan(
+        ConsumerRequest(question="How many seams?", operation="plan"), grain_sco(),
+        ConsumerDeps(llm=llm, sql_runtime=runtime))
+
+    assert plan.valid is False and [a.step for a in plan.history] == ["join", "validation"]
