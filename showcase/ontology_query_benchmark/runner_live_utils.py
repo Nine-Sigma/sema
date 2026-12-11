@@ -124,14 +124,18 @@ def mask_keeping_type_signatures(message: str, sanitize: Callable[[str], str]) -
     """`sanitize`, the frozen harness's message mask, except that a quoted type signature such
     as '>=(VARCHAR, DATE)' stays, so a repair can see the type mismatch.
 
-    A signature is an operator or a lower-case function name and a parenthesized list of
-    upper-case type names. Quoted spans are found in the harness's order, single then double;
+    A signature is an operator or a lower-case function name and a parenthesized list of SQL
+    type keywords. Quoted spans are found in the harness's order, single then double;
     any other span is masked as the harness masks it. Each signature is held by a run of one
     private-use character of its length, so the harness's digit mask and cap apply unchanged.
     """
-    # shortcut: a quoted value shaped like 'name(UPPER, CASE)' passes as a signature; add a
-    # dialect's type names if a receipt shows one.
-    type_name = r"[A-Z][A-Z0-9_]*(?: [A-Z][A-Z0-9_]*)*(?:\(\d{1,3}(?:, ?\d{1,3})?\))?(?:\[\])*"
+    # shortcut: a quoted value shaped like 'name(DATE)' passes as a signature; add a dialect's
+    # type keywords if a receipt shows one.
+    keyword = ("BIGINT|INTEGER|SMALLINT|TINYINT|HUGEINT|UBIGINT|UINTEGER|USMALLINT|UTINYINT|"
+               r"UHUGEINT|DECIMAL(?:\(\d{1,3}(?:, ?\d{1,3})?\))?|DOUBLE|FLOAT|REAL|VARCHAR|BLOB|"
+               "BOOLEAN|DATE|TIME|TIMESTAMP(?: WITH TIME ZONE)?|INTERVAL|UUID|NULL|ANY|"
+               "INTEGER_LITERAL|STRING_LITERAL")
+    type_name = rf"(?:{keyword})(?:\[\])*"
     signature = re.compile(rf"(?:[a-z_][a-z0-9_]*|[<>=!+\-*/%|^~&@]+)"
                            rf"\({type_name}(?:, ?{type_name})*\)")  # fmt: skip
     kept: list[str] = []
