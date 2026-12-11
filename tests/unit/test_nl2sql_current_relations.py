@@ -154,6 +154,18 @@ def test_a_statement_that_reads_no_relation_of_ours_stays_as_written(sql: str) -
     assert inlined(grain_sco(), sql) == sql
 
 
+def test_a_nested_cte_of_the_same_name_leaves_the_outer_read_inlined(tmp_path: Path) -> None:
+    inner = f"WITH {ROOT} AS (SELECT 1 AS sail_no) SELECT sail_no FROM {ROOT}"
+    sql = f"SELECT * FROM {ROOT} WHERE sail_no IN ({inner})"
+
+    whole = inlined(grain_sco(), sql)
+
+    database = write_grain_database(tmp_path)
+    one = run(database, inlined(grain_sco(), f"SELECT * FROM {ROOT} WHERE sail_no = 1"))
+    assert whole != sql and len(one[1]) == 1
+    assert run(database, whole) == one
+
+
 def test_a_stored_table_of_the_same_name_compiles_nothing() -> None:
     context = grain_sco()
     clash = context.physical_assets[0].model_copy(update={"table": ROOT})
