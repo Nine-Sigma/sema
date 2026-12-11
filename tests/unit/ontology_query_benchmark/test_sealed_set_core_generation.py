@@ -242,7 +242,7 @@ def test_core_generation_refuses_a_harness_with_no_statement_gate(
         CoreGeneration(harness, _provider(_shop_sco(), monkeypatch), "duckdb")
 
 
-def test_a_one_row_refusal_is_recorded_as_its_own_attempt(
+def test_an_entity_coarser_than_its_rows_adds_no_attempt(
     harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sco = _shop_sco()
@@ -250,7 +250,7 @@ def test_a_one_row_refusal_is_recorded_as_its_own_attempt(
         "key_columns": ["region_code"], "identity": EntityIdentity(key_columns=("region_code",))})
     executor = Executions(harness, OK_ROWS)
     record = _ask(harness, monkeypatch, _model(harness, COUNT), executor, sco=sco)
-    assert [a["error_class"] for a in record["attempts"]] == ["one_row", None]
+    assert [a["error_class"] for a in record["attempts"]] == [None]
     assert (record["outcome"], record["sql"], executor.sqls) == ("wrong", COUNT, [COUNT])
 
 
