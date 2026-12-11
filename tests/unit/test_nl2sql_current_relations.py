@@ -27,6 +27,7 @@ from tests.support.connector_fixture_grain import (
     DENIED_V,
     GRAIN,
     fqn,
+    identity,
     key_groups,
     read_rows,
     write_grain_database,
@@ -203,3 +204,28 @@ def test_the_module_imports_nothing_from_the_prompt_or_the_consumer() -> None:
     imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
 
     assert not [m for m in imported if ".prompting" in m or m.endswith(".consumer")]
+
+
+def share_line(context: SemanticContextObject) -> str:
+    """The keys section's line for the child's share of the root's entity, which here carries
+    the root's rule."""
+    (asset,) = [a for a in context.physical_assets if a.table == "plan_line"]
+    shared = [s.model_copy(update={"identity": identity("Plan")}) for s in asset.shared_entities]
+    assets = [a.model_copy(update={"shared_entities": shared}) if a is asset else a
+              for a in context.physical_assets]
+    lines = render_sections(context.model_copy(update={"physical_assets": assets}), DIALECT)
+    (found,) = [line for line in lines if line.strip().startswith(f"{fqn('plan_line')}: rows")]
+    return found
+
+
+@pytest.mark.parametrize(("null_key_rows", "picks"), [(None, False), (1, True)])
+def test_a_share_line_drops_its_row_pick_only_where_its_root_compiled(
+    null_key_rows: int | None, picks: bool,
+) -> None:
+    context = grain_sco()
+    entities = [e.model_copy(update={"null_key_rows": null_key_rows}) if e.name == "Plan" else e
+                for e in context.entities]
+
+    line = share_line(context.model_copy(update={"entities": entities}))
+
+    assert ("picks one row" in line) is picks
