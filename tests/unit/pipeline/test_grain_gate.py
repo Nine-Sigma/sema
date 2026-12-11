@@ -16,22 +16,22 @@ from sema.pipeline.retrieval import RetrievalEngine
 from tests.support.connector_fixture_context import CaseEmbedder
 from tests.support.connector_fixture_grain import (
     OWNERS,
-    SUPPORTED_SHARE,
     fqn,
     identity,
     read_rows,
+    supported_share,
 )
 from tests.unit.pipeline.test_identity_context import MappingGraph
 
 pytestmark = pytest.mark.unit
 
-WITHHELD = ("Event Trail", "Pump Trail", "Linked Plan")
+WITHHELD = ("Mend Trail", "Bilge Trail", "Linked Sail")
 
 
 def sco(rows: dict[str, list[dict[str, Any]]], hits: list[str] | None = None,
         ) -> SemanticContextObject:
     graph = MappingGraph(rows, hits or list(rows))
-    retrieved = RetrievalEngine(driver=graph, embedder=CaseEmbedder()).retrieve("Which plan?")
+    retrieved = RetrievalEngine(driver=graph, embedder=CaseEmbedder()).retrieve("Which sail?")
     return prune_to_sco(retrieved)
 
 
@@ -51,10 +51,10 @@ def notes(context: SemanticContextObject) -> dict[tuple[str, str], list[str]]:
 
 
 def test_the_root_identity_is_stated_with_its_rule() -> None:
-    root = entity(sco(read_rows()), "Plan")
+    root = entity(sco(read_rows()), "Sail")
 
-    assert root.key_columns == ["plan_no"]
-    assert root.identity == identity("Plan")
+    assert root.key_columns == ["sail_no"]
+    assert root.identity == identity("Sail")
     assert root.identity is not None and root.identity.attributes
 
 
@@ -71,29 +71,29 @@ def test_no_column_note_names_a_withheld_entity() -> None:
 
     assert found, "the fixture holds column notes"
     assert not {e for named in found.values() for e in named} & set(WITHHELD), found
-    assert found[(fqn("plan_rev"), "site_no")] == ["Plan"]
+    assert found[(fqn("sail_rev"), "loft_no")] == ["Sail"]
 
 
 def test_a_proven_share_stays() -> None:
     context = sco(read_rows())
 
-    assert [s.entity for s in asset(context, "hoist_job").shared_entities] == ["Hoist"]
-    assert notes(context)[(fqn("hoist_job"), "bay_no")] == ["Hoist"]
+    assert [s.entity for s in asset(context, "winch_job").shared_entities] == ["Winch"]
+    assert notes(context)[(fqn("winch_job"), "bay_no")] == ["Winch"]
 
 
 def test_a_supported_share_goes() -> None:
-    context = sco(read_rows(SUPPORTED_SHARE))
+    context = sco(read_rows(supported_share()))
 
-    assert asset(context, "hoist_job").shared_entities == []
-    assert (fqn("hoist_job"), "bay_no") not in notes(context)
+    assert asset(context, "winch_job").shared_entities == []
+    assert (fqn("winch_job"), "bay_no") not in notes(context)
 
 
 def test_proven_edges_with_no_shares_give_todays_context() -> None:
     rows = read_rows()
-    context = sco(rows, ["Plan", "Hoist"])
+    context = sco(rows, ["Sail", "Winch"])
 
-    for name in ("Plan", "Hoist"):
-        table, key, _, _ = OWNERS[name]
+    for name in ("Sail", "Winch"):
+        table, key, _ = OWNERS[name]
         (owner,) = [r for r in rows[name] if r["owner"]]
         stated = entity(context, name)
         assert stated.key_columns == list(key)

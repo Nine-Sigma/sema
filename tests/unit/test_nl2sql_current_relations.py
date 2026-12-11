@@ -38,8 +38,8 @@ pytestmark = pytest.mark.unit
 
 DIALECT = "duckdb"
 MODULE = "sema.consumers.nl2sql.current_relations"
-ROOT, CHILD = "cur_plan_rev", "cur_plan_line"
-DENIED = "plan_title"
+ROOT, CHILD = "cur_sail_rev", "cur_sail_seam"
+DENIED = "sail_cloth"
 
 
 def _current() -> Any:
@@ -48,8 +48,8 @@ def _current() -> Any:
 
 def grain_sco(denied: str | None = None) -> SemanticContextObject:
     """Every entity of the fixture, with each child's join path to the root."""
-    paths = [JoinPath(from_table="plan_rev", to_table=child, confidence=0.9, join_predicates=[
-        JoinPredicate(left_table="plan_rev", left_column=root_column, right_table=child,
+    paths = [JoinPath(from_table="sail_rev", to_table=child, confidence=0.9, join_predicates=[
+        JoinPredicate(left_table="sail_rev", left_column=root_column, right_table=child,
                       right_column=child_column) for root_column, child_column in pairs])
         for child, pairs in CHILD_JOINS.items()]
     context = read_sco(read_rows()).model_copy(update={"join_paths": paths})
@@ -92,31 +92,31 @@ def test_the_root_relation_holds_the_greatest_version_row_of_each_key(tmp_path: 
 
     columns, rows = run(database, inlined(context, f"SELECT * FROM {ROOT}"))
 
-    kept = listed(context, "plan_rev")
+    kept = listed(context, "sail_rev")
     expected = sorted(tuple(r[c] for c in kept)
-                      for r in latest_rows("plan_rev", ("plan_no",), "rev_no").values())
-    assert DENIED not in kept and set(kept) == set(GRAIN["plan_rev"].column_names) - {DENIED}
+                      for r in latest_rows("sail_rev", ("sail_no",), "rev_no").values())
+    assert DENIED not in kept and set(kept) == set(GRAIN["sail_rev"].column_names) - {DENIED}
     assert (columns, rows) == (kept, expected)
 
 
 def test_the_child_relation_holds_its_rows_at_the_current_version(tmp_path: Path) -> None:
     context, database = grain_sco(), write_grain_database(tmp_path)
     current = {(k[0], r["rev_no"])
-               for k, r in latest_rows("plan_rev", ("plan_no",), "rev_no").items()}
+               for k, r in latest_rows("sail_rev", ("sail_no",), "rev_no").items()}
 
     columns, rows = run(database, inlined(context, f"SELECT * FROM {CHILD}"))
 
-    kept = listed(context, "plan_line")
-    named = [dict(zip(GRAIN["plan_line"].column_names, row, strict=True))
-             for row in GRAIN["plan_line"].rows]
+    kept = listed(context, "sail_seam")
+    named = [dict(zip(GRAIN["sail_seam"].column_names, row, strict=True))
+             for row in GRAIN["sail_seam"].rows]
     expected = sorted(tuple(r[c] for c in kept) for r in named
-                      if (r["plan_no"], r["rev_no"]) in current)
+                      if (r["sail_no"], r["rev_no"]) in current)
     assert columns == kept
     assert rows == expected
-    assert 2 not in {row[kept.index("plan_no")] for row in rows}, "the older-version decoy"
+    assert 2 not in {row[kept.index("sail_no")] for row in rows}, "the older-version decoy"
 
 
-@pytest.mark.parametrize("denied", [DENIED_V, "plan_no"])
+@pytest.mark.parametrize("denied", [DENIED_V, "sail_no"])
 def test_a_denied_key_or_version_compiles_nothing(denied: str) -> None:
     assert names(grain_sco(denied=denied)) == []
 
@@ -125,8 +125,8 @@ def test_a_statement_that_reads_a_current_relation_is_inlined_valid_and_runs(
     tmp_path: Path,
 ) -> None:
     context = grain_sco()
-    sql = (f"SELECT r.plan_no, COUNT(*) AS n FROM {ROOT} AS r JOIN {CHILD} AS c "
-           "ON c.plan_no = r.plan_no GROUP BY r.plan_no")
+    sql = (f"SELECT r.sail_no, COUNT(*) AS n FROM {ROOT} AS r JOIN {CHILD} AS c "
+           "ON c.sail_no = r.sail_no GROUP BY r.sail_no")
 
     whole = inlined(context, sql)
 
@@ -137,7 +137,7 @@ def test_a_statement_that_reads_a_current_relation_is_inlined_valid_and_runs(
 
 
 def test_a_model_cte_that_reads_a_current_relation_comes_after_it(tmp_path: Path) -> None:
-    sql = f"WITH t AS (SELECT plan_no FROM {ROOT}) SELECT COUNT(*) FROM t"
+    sql = f"WITH t AS (SELECT sail_no FROM {ROOT}) SELECT COUNT(*) FROM t"
 
     whole = inlined(grain_sco(), sql)
 
@@ -145,9 +145,9 @@ def test_a_model_cte_that_reads_a_current_relation_comes_after_it(tmp_path: Path
 
 
 @pytest.mark.parametrize("sql", [
-    f"WITH {ROOT} AS (SELECT plan_no FROM fixident.yard.plan_rev) SELECT * FROM {ROOT}",
-    "SELECT plan_no FROM fixident.yard.plan_rev",
-    f"SELECT plan_no FROM fixident.yard.{ROOT}",
+    f"WITH {ROOT} AS (SELECT sail_no FROM fixident.yard.sail_rev) SELECT * FROM {ROOT}",
+    "SELECT sail_no FROM fixident.yard.sail_rev",
+    f"SELECT sail_no FROM fixident.yard.{ROOT}",
     "SELECT FROM WHERE (",
 ])
 def test_a_statement_that_reads_no_relation_of_ours_stays_as_written(sql: str) -> None:
@@ -164,21 +164,21 @@ def test_a_stored_table_of_the_same_name_compiles_nothing() -> None:
 
 @pytest.mark.parametrize("max_chars", [10**9, 4000, 1])
 def test_the_prompt_lists_each_relation_beside_its_raw_table_at_every_cut(max_chars: int) -> None:
-    prompt = build_sql_prompt(grain_sco(), "Which plan?", dialect=DIALECT, max_chars=max_chars)
+    prompt = build_sql_prompt(grain_sco(), "Which sail?", dialect=DIALECT, max_chars=max_chars)
 
     lines = {line.strip().split(":", 1)[0]: line for line in prompt.splitlines()}
-    assert fqn("plan_rev") in lines[ROOT] and fqn("plan_line") in lines[CHILD]
-    assert f"{CHILD}.plan_no = {ROOT}.plan_no" in lines[CHILD]
+    assert fqn("sail_rev") in lines[ROOT] and fqn("sail_seam") in lines[CHILD]
+    assert f"{CHILD}.sail_no = {ROOT}.sail_no" in lines[CHILD]
 
 
 def test_a_context_with_no_root_renders_no_relation_and_plans_as_written() -> None:
     context = grain_sco(denied=DENIED_V)
-    sql = "SELECT plan_no FROM fixident.yard.plan_rev"
+    sql = "SELECT sail_no FROM fixident.yard.sail_rev"
     llm = MagicMock()
     llm.invoke.return_value = MagicMock(content=sql)
 
     plan = NL2SQLConsumer(dialect=DIALECT).plan(
-        ConsumerRequest(question="Which plan?", operation="plan"), context,
+        ConsumerRequest(question="Which sail?", operation="plan"), context,
         ConsumerDeps(llm=llm))
 
     assert "cur_" not in "\n".join(render_sections(context, DIALECT))
@@ -209,12 +209,12 @@ def test_the_module_imports_nothing_from_the_prompt_or_the_consumer() -> None:
 def share_line(context: SemanticContextObject) -> str:
     """The keys section's line for the child's share of the root's entity, which here carries
     the root's rule."""
-    (asset,) = [a for a in context.physical_assets if a.table == "plan_line"]
-    shared = [s.model_copy(update={"identity": identity("Plan")}) for s in asset.shared_entities]
+    (asset,) = [a for a in context.physical_assets if a.table == "sail_seam"]
+    shared = [s.model_copy(update={"identity": identity("Sail")}) for s in asset.shared_entities]
     assets = [a.model_copy(update={"shared_entities": shared}) if a is asset else a
               for a in context.physical_assets]
     lines = render_sections(context.model_copy(update={"physical_assets": assets}), DIALECT)
-    (found,) = [line for line in lines if line.strip().startswith(f"{fqn('plan_line')}: rows")]
+    (found,) = [line for line in lines if line.strip().startswith(f"{fqn('sail_seam')}: rows")]
     return found
 
 
@@ -223,7 +223,7 @@ def test_a_share_line_drops_its_row_pick_only_where_its_root_compiled(
     null_key_rows: int | None, picks: bool,
 ) -> None:
     context = grain_sco()
-    entities = [e.model_copy(update={"null_key_rows": null_key_rows}) if e.name == "Plan" else e
+    entities = [e.model_copy(update={"null_key_rows": null_key_rows}) if e.name == "Sail" else e
                 for e in context.entities]
 
     line = share_line(context.model_copy(update={"entities": entities}))
