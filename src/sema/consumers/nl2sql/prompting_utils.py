@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from sema.consumers.nl2sql.column_note_utils import fact_notes
+from sema.consumers.nl2sql.current_relations import current_relations
 from sema.models.context import (
     JoinPredicate,
     LabelSource,
@@ -187,14 +188,17 @@ def _add_keys_and_entities_section(
 
 
 def _key_lines(sco: SemanticContextObject) -> Iterator[str]:
+    """A share of a root that has a current relation states no row pick: the relation is it."""
+    compiled = {r.root for r in current_relations(sco) if r.is_root}
     for asset in sco.physical_assets:
         fqn = f"{asset.catalog}.{asset.schema}.{asset.table}"
         if asset.key_columns:
             yield f"{fqn}: one row per {', '.join(asset.key_columns)}"
         for shared in asset.shared_entities:
+            picks = shared.owner_table not in compiled
             clauses = [f"rows belong to {shared.entity} of {shared.owner_table} "
                        f"through {', '.join(shared.key_columns)}",
-                       *_ordering_clauses(shared.entity, shared.identity)]
+                       *_ordering_clauses(shared.entity, shared.identity if picks else None)]
             yield f"{fqn}: {'; '.join(clauses)}"
 
 
