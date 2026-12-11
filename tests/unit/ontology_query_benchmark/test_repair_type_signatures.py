@@ -48,7 +48,7 @@ class _Failing:
 
 
 def _failed(harness: SimpleNamespace, arm: str, exc: Exception) -> Any:
-    executors = arm_executors(_frozen_clients(harness), _Failing(exc), 5.0, ("A", "S"))  # type: ignore[arg-type]
+    executors = arm_executors(_frozen_clients(harness), _Failing(exc), 5.0, ("A", "S"))
     return executors[arm].execute("SELECT 1", 10)
 
 
@@ -81,16 +81,21 @@ def test_arm_a_masks_the_type_signature_as_the_frozen_harness_does(
     assert failed.message == _frozen_mask(str(exc)) and "upper(INTEGER)" not in failed.message
 
 
-@pytest.mark.parametrize("exc", [_binder_error(), RuntimeError("x" * 290 + " '<(DATE, BIGINT)'"),
-                                 RuntimeError("bad '>=(VARCHAR, DATE)''<(DATE, BIGINT)'")])
-def test_the_error_class_and_the_length_cap_are_the_frozen_ones(
-    harness: SimpleNamespace, exc: Exception,
-) -> None:
+@pytest.mark.parametrize("exc", [_binder_error(), RuntimeError("a '>=(VARCHAR, DATE)'")])
+def test_the_error_class_is_the_frozen_one(harness: SimpleNamespace, exc: Exception) -> None:
     kept, frozen = (_failed(harness, arm, exc) for arm in ("S", "A"))
 
     assert not kept.ok and kept.error_class == frozen.error_class == _classify(exc)
-    assert len(kept.message) == len(frozen.message) <= 300
-    assert kept.message.replace("'", "").startswith(frozen.message.split("'")[0])
+
+
+@pytest.mark.parametrize(("message", "masked"), [
+    ("x" * 290 + " '<(DATE, BIGINT)'", "x" * 290 + " '<(DATE, "),
+    ("bad '>=(VARCHAR, DATE)''<(DATE, BIGINT)'", "bad '>=(VARCHAR, DATE)''<(DATE, BIGINT)'"),
+])  # fmt: skip
+def test_the_cap_cuts_a_kept_signature_and_adjacent_signatures_stay_apart(
+    harness: SimpleNamespace, message: str, masked: str,
+) -> None:
+    assert _failed(harness, "S", RuntimeError(message)).message == masked
 
 
 @pytest.mark.parametrize("signature", ["'+(DECIMAL(18,3), VARCHAR)'", "'~~(VARCHAR, INTEGER)'",

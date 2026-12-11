@@ -25,7 +25,7 @@ from showcase.ontology_query_benchmark import runner_utils as ru
 from showcase.ontology_query_benchmark import sealed_set_utils as su
 from showcase.ontology_query_benchmark.profile import SealedSetProfile, load_sealed_profile
 from showcase.ontology_query_benchmark.routing import require_clean_process
-from showcase.ontology_query_benchmark.runner_live_utils import ConnectorExecutor, model_client
+from showcase.ontology_query_benchmark.runner_live_utils import arm_executors, model_client
 
 SEALED_ARMS = ("A", "S")
 
@@ -63,8 +63,7 @@ def run_sealed_set(profile_path: Path, arms: Sequence[str], repetitions: int, *,
     connector = DuckDBConnector(DuckDBConfig(path=str(profile.duckdb), external_access=False))
     try:
         layout = su.source_layout(connector, run_dir, profile.harness.package, profile.knobs)
-        executors = {arm: ConnectorExecutor(harness, connector, profile.limits.statement_timeout_s)
-                     for arm in arms}  # fmt: skip
+        executors = arm_executors(harness, connector, profile.limits.statement_timeout_s, arms)
         runtimes = su.in_dialect(harness, ru.arm_runtimes(
             harness, run_dir, layout, executors, s_provider, profile.limits, profile.knobs,
             profile.settings.prices.embedding_usd_per_1m,
