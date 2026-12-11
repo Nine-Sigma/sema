@@ -154,14 +154,15 @@ def inline(sql: str, relations: list[CurrentRelation], dialect: str) -> str:
         return sql
     if not isinstance(parsed, exp.Query):
         return sql
-    defined = {cte.alias_or_name.lower() for cte in parsed.find_all(exp.CTE)}
+    held = next((v for v in parsed.args.values() if isinstance(v, exp.With)), None)
+    # A nested WITH scopes its own names, so only the statement's own WITH defines one.
+    defined = {cte.alias_or_name.lower() for cte in (held.expressions if held else [])}
     bare = {t.name.lower() for t in parsed.find_all(exp.Table) if not t.db and not t.catalog}
     read = [r for r in relations if r.name.lower() in bare - defined]
     if not read:
         return sql
     ctes = [exp.CTE(this=r.query.copy(), alias=exp.TableAlias(this=exp.to_identifier(r.name)))
             for r in read]
-    held = next((v for v in parsed.args.values() if isinstance(v, exp.With)), None)
     if held is None:
         for cte in ctes:
             parsed = parsed.with_(cte.alias, as_=cte.this, copy=False)
