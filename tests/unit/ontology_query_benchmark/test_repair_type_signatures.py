@@ -117,3 +117,13 @@ def test_a_quoted_value_that_is_not_a_signature_stays_masked(
     message = _failed(harness, "S", RuntimeError(f"bad value {value}")).message
 
     assert message == f"bad value {value[0]}?{value[0]}"
+
+
+@pytest.mark.parametrize("value", ["'apt(PH)'", "'-(NONE)'", "'lot(REAR UNIT)'",
+                                   '"apt(PH)"', '"-(NONE)"', '"lot(REAR UNIT)"'])
+def test_a_stored_value_with_a_name_and_an_upper_case_word_stays_masked(
+    harness: SimpleNamespace, value: str,
+) -> None:
+    message = _failed(harness, "S", RuntimeError(f"Could not convert {value}")).message
+
+    assert message == f"Could not convert {value[0]}?{value[0]}"
