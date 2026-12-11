@@ -347,9 +347,12 @@ def test_an_open_or_rejected_fact_renders_nothing(grade: str) -> None:
 
 BASE_GRAPH_RENDER = [
     "\nAVAILABLE TABLES AND COLUMNS:",
-    "  fixident.yard.crane_rev: crane_no, crane_rev_id, lift_tons, rev_no",
-    "  fixident.yard.hull_cargo: cargo_no, cargo_tons, hatch_kind, hull_no",
-    "  fixident.yard.hull_rev: hull_no, keel_class, paint_band, rev_no, rig_type",
+    "  fixident.yard.crane_rev: crane_no (type: string), crane_rev_id (type: string), "
+    "lift_tons (type: string), rev_no (type: string)",
+    "  fixident.yard.hull_cargo: cargo_no (type: string), cargo_tons (type: string), "
+    "hatch_kind (type: string), hull_no (type: string)",
+    "  fixident.yard.hull_rev: hull_no (type: string), keel_class (type: string), "
+    "paint_band (type: string), rev_no (type: string), rig_type (type: string)",
     "\nDIALECT NOTES (DuckDB SQL):",
     "- Use the table names as listed: catalog.schema.table",
     "- Use double quotes for an identifier that is a reserved word or holds a character other "

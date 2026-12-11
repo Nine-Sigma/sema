@@ -69,7 +69,8 @@ def test_a_verified_label_reaches_its_column_line_with_its_join() -> None:
 
     line = table_line(lines, "hull_rev")
 
-    assert "rig_type (label: rig_kind.rig_title on rig_kind.rig_code = hull_rev.rig_type)" in line
+    assert ("rig_type (type: string; label: rig_kind.rig_title on rig_kind.rig_code = "
+            "hull_rev.rig_type)" in line)
 
 
 def test_an_unverified_label_renders_nothing() -> None:
