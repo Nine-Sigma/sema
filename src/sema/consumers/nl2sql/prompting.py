@@ -100,7 +100,8 @@ def _add_current_relations_section(parts: list[str], sco: SemanticContextObject)
                          f"of each {key}")
             continue
         root = roots[r.root]
-        on = " AND ".join(f"{r.name}.{c} = {root}.{k}" for c, k in zip(r.match[:-1], r.key, strict=True))
+        pairs = zip(r.match[:-1], r.key, strict=True)
+        on = " AND ".join(f"{r.name}.{c} = {root}.{k}" for c, k in pairs)
         parts.append(f"  {r.name}: the rows of {r.table} at the greatest {r.version} of each "
                      f"{key} in {r.root}; join {root} on {on}")
 
