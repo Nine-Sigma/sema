@@ -26,7 +26,12 @@ from sema.models.context import (
     SemanticCandidateSet,
 )
 from sema.pipeline.dedup_utils import states_name
-from sema.pipeline.entity_identity_utils import _asset_identity, _entity_identity
+from sema.pipeline.entity_identity_utils import (
+    _asset_identity,
+    _entity_identity,
+    unstated_shares,
+    withheld_entities,
+)
 
 def _filter_entity_candidates(
     candidate_set: SemanticCandidateSet,
@@ -58,8 +63,9 @@ def _build_entities_and_assets(
 ) -> tuple[list[ResolvedEntity], list[PhysicalAsset]]:
     entities: list[ResolvedEntity] = []
     assets: dict[str, PhysicalAsset] = {}
-
+    withheld = withheld_entities(entity_candidates)
     for ec in entity_candidates:
+        unstated = withheld | unstated_shares(ec)
         properties = []
         for col in ec.get("columns", []):
             col_name = col.get("column") or col.get("property") or ""
@@ -79,7 +85,7 @@ def _build_entities_and_assets(
                 labels=_labels(col),
                 null_share=col.get("null_share"),
                 zero_share=col.get("zero_share"),
-                constant_per=col.get("constant_per") or [],
+                constant_per=[e for e in col.get("constant_per") or [] if e not in unstated],
                 data_type=None if col.get("data_type") == "UNKNOWN" else col.get("data_type"),
             ))
 
