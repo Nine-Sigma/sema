@@ -6,11 +6,12 @@ with no type, or with the placeholder a writer stores when it read none, renders
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
 
-from sema.consumers.nl2sql.prompting import _build_with_cuts, render_sections
+from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
 from sema.models.context import SemanticCandidateSet
 from sema.pipeline.context import prune_to_sco
 
@@ -52,13 +53,18 @@ def test_the_placeholder_for_an_unread_type_renders_as_no_type() -> None:
     assert line == "  cat.main.crate: crate_id"
 
 
-def test_the_type_drops_with_the_counted_facts_under_the_budget_cut() -> None:
+def test_the_type_drops_before_the_definition_when_the_prompt_is_over_budget() -> None:
+    column = {**_column("shipped_on", "DATE"), "definition": "the day the crate left"}
     candidate = {
         "type": "entity", "name": "Crate", "catalog": "cat", "schema": "main",
         "table": "crate", "confidence": 0.8, "source": "retrieval", "status": "auto",
-        "confidence_policy": "semantic", "columns": [_column("shipped_on", "DATE")],
+        "confidence_policy": "semantic", "columns": [column],
     }
     sco = prune_to_sco(SemanticCandidateSet(query="crates", candidates=[candidate]))
+    full = build_sql_prompt(sco, "q", "duckdb", max_chars=sys.maxsize)
+    untyped = full.replace("type: DATE; ", "")
 
-    assert "shipped_on (type: DATE)" in _build_with_cuts(sco, "q", "duckdb")
-    assert "type: DATE" not in _build_with_cuts(sco, "q", "duckdb", facts=False)
+    assert "shipped_on (type: DATE; definition: the day the crate left)" in full
+    assert build_sql_prompt(sco, "q", "duckdb", max_chars=len(full)) == full
+    assert build_sql_prompt(sco, "q", "duckdb", max_chars=len(untyped)) == untyped
+    assert "shipped_on (definition: the day the crate left)" in untyped
