@@ -114,8 +114,7 @@ EXPECTED_SECTION = [
     f"{fqn('hull_rev')}: one row per hull_no, rev_no",
     f"{fqn('hull_survey')}: one row per survey_no",
     f"{fqn('hull_survey')}: rows belong to Hull of {fqn('hull_rev')} through hull_no",
-    f"{fqn('hull_rev')}: several rows can hold one Hull; one Hull per distinct hull_no; "
-    "each Hull has exactly one row per rev_no, so the greatest rev_no picks one row of each",
+    f"{fqn('hull_rev')}: several rows can hold one Hull; one Hull per distinct hull_no",
     f"{fqn('crane_rev')}: several rows can hold one Crane; one Crane per distinct crane_no; "
     "2 rows have a NULL in crane_no; each Crane has exactly one row per rev_no, so the "
     "greatest rev_no picks one row of each",
