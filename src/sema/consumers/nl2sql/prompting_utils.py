@@ -203,17 +203,20 @@ def _key_lines(sco: SemanticContextObject) -> Iterator[str]:
 
 
 def _entity_lines(sco: SemanticContextObject) -> Iterator[str]:
+    """A root that has a current relation states no row pick: the relation is it."""
+    compiled = {r.root for r in current_relations(sco) if r.is_root}
     for entity in sco.entities:
         if entity.identity is not None:
-            yield f"{entity.physical_table}: {_entity_sentence(entity, entity.identity)}"
+            picks = entity.physical_table not in compiled
+            yield f"{entity.physical_table}: {_entity_sentence(entity, entity.identity, picks)}"
 
 
-def _entity_sentence(entity: ResolvedEntity, identity: EntityIdentity) -> str:
+def _entity_sentence(entity: ResolvedEntity, identity: EntityIdentity, picks: bool) -> str:
     name, key = entity.name, ", ".join(entity.key_columns or identity.key_columns)
     clauses = [f"several rows can hold one {name}", f"one {name} per distinct {key}"]
     if entity.null_key_rows:
         clauses.append(f"{entity.null_key_rows} rows have a NULL in {key}")
-    return "; ".join([*clauses, *_ordering_clauses(name, identity)])
+    return "; ".join([*clauses, *_ordering_clauses(name, identity if picks else None)])
 
 
 def _ordering_clauses(name: str, identity: EntityIdentity | None) -> list[str]:
