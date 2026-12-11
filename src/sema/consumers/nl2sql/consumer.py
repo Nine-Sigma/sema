@@ -20,6 +20,7 @@ from sema.consumers.nl2sql.current_relations import (
     current_relations,
     inline,
 )
+from sema.consumers.nl2sql.join_completeness import missing_join_predicates
 from sema.models.context import SemanticContextObject
 
 
@@ -27,7 +28,8 @@ from sema.models.context import SemanticContextObject
 class PlanAttempt:
     """One generation: its statement, and the step that refused it, if any.
 
-    `step` is "model", "validation" or "runtime"; None for an accepted statement.
+    `step` is "model", "validation", "join" or "runtime"; None for an accepted
+    statement.
     """
 
     sql: str = ""
@@ -133,8 +135,12 @@ class NL2SQLConsumer:
         history: list[PlanAttempt] = []
         relations = current_relations(sco)
         for _ in range(self.max_repairs + 1):
+            # The join hint is conditional: it is given once, while a repair remains.
+            hint = len(history) < self.max_repairs and not any(
+                a.step == "join" for a in history
+            )
             attempt = self._attempt(
-                prompt + _repair_feedback(history), sco, deps, relations,
+                prompt + _repair_feedback(history), sco, deps, relations, hint,
             )
             history.append(attempt)
             if attempt.step is None:
@@ -155,6 +161,7 @@ class NL2SQLConsumer:
         sco: SemanticContextObject,
         deps: ConsumerDeps,
         relations: list[CurrentRelation],
+        hint: bool,
     ) -> PlanAttempt:
         """One generation, with the current relations it reads inlined, and its checks.
         Only the model call and the runtime call are guarded: an error raised by a check is
@@ -167,10 +174,14 @@ class NL2SQLConsumer:
             response = deps.llm.invoke(prompt)  # type: ignore[union-attr]
         except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
             return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
-        sql = inline(_extract_sql(response), relations, self.dialect)
+        written = _extract_sql(response)
+        sql = inline(written, relations, self.dialect)
         errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
         if errors:
             return PlanAttempt(sql, "validation", errors)
+        hints = missing_join_predicates(written, sco, relations, self.dialect) if hint else []
+        if hints:
+            return PlanAttempt(sql, "join", hints)
         if deps.sql_runtime is None:
             return PlanAttempt(sql)
         try:
@@ -221,6 +232,9 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
     if refused is None:
         return ""
     listed = "\n".join(f"- {e}" for e in refused.errors)
+    if refused.step == "join":
+        # The hint is conditional, so it must not read as an order to change the statement.
+        return f"\n\nPrevious SQL:\n{refused.sql}\n\nCheck it before it runs:\n{listed}"
     return (
         f"\n\nPrevious SQL:\n{refused.sql}\n\nIt had errors:\n{listed}"
         "\n\nPlease fix and try again."
