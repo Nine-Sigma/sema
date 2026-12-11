@@ -31,14 +31,13 @@ def build_sql_prompt(
 ) -> str:
     """Build constrained SQL generation prompt from an SCO.
 
-    If the prompt exceeds max_chars, sections are dropped in a
-    strict deterministic cut order until it fits.
+    If the prompt exceeds max_chars, the column types drop first, then sections are
+    dropped in a strict deterministic cut order until it fits.
     """
-    parts = _build_prompt_parts(sco, question, dialect)
-    prompt = "\n".join(parts)
-
-    if len(prompt) <= max_chars:
-        return prompt
+    for types in (True, False):
+        prompt = "\n".join(_build_prompt_parts(sco, question, dialect, types))
+        if len(prompt) <= max_chars:
+            return prompt
 
     logger.warning(
         "Prompt exceeds budget ({} > {}), truncating",
@@ -51,6 +50,7 @@ def _build_prompt_parts(
     sco: SemanticContextObject,
     question: str,
     dialect: str = "databricks",
+    types: bool = True,
 ) -> list[str]:
     """Build all prompt sections without truncation."""
     parts: list[str] = [
@@ -58,17 +58,19 @@ def _build_prompt_parts(
         "Generate a SQL query using ONLY the tables, columns, "
         "and values provided below. "
         "Do not use any table or column not listed.\n",
-        *render_sections(sco, dialect),
+        *render_sections(sco, dialect, types),
     ]
     _add_rules_and_question(parts, question)
     return parts
 
 
-def render_sections(sco: SemanticContextObject, dialect: str) -> list[str]:
+def render_sections(
+    sco: SemanticContextObject, dialect: str, types: bool = True,
+) -> list[str]:
     """The context lines between the prompt's frame and its rules, untruncated."""
     parts: list[str] = []
     _add_entity_context_section(parts, sco)
-    _add_tables_and_columns(parts, sco, define=True, facts=True)
+    _add_tables_and_columns(parts, sco, define=True, facts=True, types=types)
     _add_table_definitions(parts, sco)
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)

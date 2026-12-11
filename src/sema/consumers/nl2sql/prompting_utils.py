@@ -49,6 +49,7 @@ def _add_tables_and_columns(
     annotate: bool = True,
     define: bool = False,
     facts: bool = False,
+    types: bool = False,
 ) -> None:
     parts.append("\nAVAILABLE TABLES AND COLUMNS:")
     prop_map = _build_property_map(sco)
@@ -57,12 +58,12 @@ def _add_tables_and_columns(
         cols = asset.columns
         if max_cols is not None and len(cols) > max_cols:
             cols = cols[:max_cols]
-            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts, types)
             parts.append(
                 f"  {fqn}: {', '.join(annotated)} [truncated]"
             )
         else:
-            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts, types)
             parts.append(f"  {fqn}: {', '.join(annotated)}")
     _add_column_choice(parts, sco)
 
@@ -116,24 +117,26 @@ def _annotate_columns(
     semantic: bool = True,
     define: bool = False,
     facts: bool = False,
+    types: bool = False,
 ) -> list[str]:
     """Annotate columns with semantic type where available, with each label source, with the
-    facts counted on the data when `facts` is set, and with the column's stated definition
-    when `define` is set."""
+    stored type when `types` is set, with the facts counted on the data when `facts` is set,
+    and with the column's stated definition when `define` is set."""
     result: list[str] = []
     for col in columns:
         prop = prop_map.get((fqn, col))
-        notes = _column_notes(prop, semantic, define, facts) if prop else []
+        notes = _column_notes(prop, semantic, define, facts, types) if prop else []
         result.append(f"{col} ({'; '.join(notes)})" if notes else col)
     return result
 
 
 def _column_notes(
     prop: ResolvedProperty, semantic: bool, define: bool = False, facts: bool = False,
+    types: bool = False,
 ) -> list[str]:
     typed = semantic and prop.semantic_type != "free_text"
     stated = prop.description if define else None
-    declared = prop.data_type if facts else None
+    declared = prop.data_type if types else None
     return [*([f"type: {declared}"] if declared else []),
             *([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
             *(fact_notes(prop) if facts else []),
