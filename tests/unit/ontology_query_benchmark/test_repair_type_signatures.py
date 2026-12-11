@@ -1,9 +1,12 @@
 """Arm S's executor keeps a quoted type signature in a failed statement's message, so a
 repair can see a type mismatch. Every other quoted span and every free digit run of four or
-more stays masked as the frozen harness masks it, and arm A keeps the frozen mask.
+more stays masked as the frozen harness masks it, and arm A keeps the frozen mask. The toy
+harness only cuts a message, so the clients here carry the frozen harness's rule.
 """
 
+import re
 from types import SimpleNamespace
+from typing import Any
 
 import duckdb
 import pytest
@@ -12,9 +15,28 @@ from showcase.ontology_query_benchmark.runner_live_utils import arm_executors
 
 pytestmark = pytest.mark.unit
 
-SIGNATURE = "'>=(VARCHAR, DATE)'"
-MESSAGE = (f"Binder Error: No function matches the given name and argument types {SIGNATURE}."
-           " LINE 1: WHERE kind = 'PLAIN' AND label = 'Some Value' AND \"Other\" > 20240101")
+
+def _frozen_mask(message: str | None) -> str:
+    """The frozen harness's `sanitize_message`, copied as a stand-in."""
+    text = message or ""
+    text = re.sub(r"'(?:[^'\\]|\\.)*'", "'?'", text)
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', '"?"', text)
+    text = re.sub(r"(?<![A-Za-z_])\d{4,}", "#", text)
+    return re.sub(r"\s+", " ", text).strip()[:300]
+
+
+def _classify(exc: BaseException) -> str:
+    return "sql_error" if isinstance(exc, duckdb.Error) else "infrastructure"
+
+
+def _frozen_clients(harness: SimpleNamespace) -> SimpleNamespace:
+    def failed_execution(exc: BaseException, latency_s: float) -> Any:
+        return harness.models.Execution(False, (), (), latency_s, _classify(exc),
+                                        _frozen_mask(str(exc)))  # fmt: skip
+
+    clients = SimpleNamespace(sanitize_message=_frozen_mask, classify_exception=_classify,
+                              failed_execution=failed_execution)  # fmt: skip
+    return SimpleNamespace(models=harness.models, clients=clients)
 
 
 class _Failing:
@@ -25,46 +47,68 @@ class _Failing:
         raise self.exc
 
 
-def _failed(harness: SimpleNamespace, arm: str, exc: Exception) -> object:
-    executors = arm_executors(harness, _Failing(exc), 5.0, ("A", "S"))  # type: ignore[arg-type]
+def _failed(harness: SimpleNamespace, arm: str, exc: Exception) -> Any:
+    executors = arm_executors(_frozen_clients(harness), _Failing(exc), 5.0, ("A", "S"))  # type: ignore[arg-type]
     return executors[arm].execute("SELECT 1", 10)
+
+
+def _binder_error() -> duckdb.Error:
+    connection = duckdb.connect()
+    connection.execute('CREATE TABLE t (n INTEGER, s VARCHAR, "Other" VARCHAR)')
+    try:
+        connection.execute("SELECT upper(n) FROM t WHERE s = 'PLAIN' AND n > 20240101")
+    except duckdb.Error as exc:
+        return exc
+    raise AssertionError("the statement was expected to fail")
 
 
 def test_arm_s_keeps_a_quoted_type_signature_and_masks_every_value(
     harness: SimpleNamespace,
 ) -> None:
-    message = _failed(harness, "S", duckdb.BinderException(MESSAGE)).message  # type: ignore[attr-defined]
+    message = _failed(harness, "S", _binder_error()).message
 
-    assert SIGNATURE in message
-    assert [v for v in ("PLAIN", "Some Value", "Other", "20240101") if v in message] == []
-    assert "'?'" in message and '"?"' in message and "> #" in message
+    assert "'upper(INTEGER)'" in message
+    assert [v for v in ("PLAIN", "20240101") if v in message] == []
+    assert "s = '?'" in message and "n > #" in message
 
 
 def test_arm_a_masks_the_type_signature_as_the_frozen_harness_does(
     harness: SimpleNamespace,
 ) -> None:
-    failed = _failed(harness, "A", duckdb.BinderException(MESSAGE))
+    exc = _binder_error()
+    failed = _failed(harness, "A", exc)
 
-    assert failed.message == harness.clients.sanitize_message(MESSAGE)  # type: ignore[attr-defined]
-    assert "VARCHAR" not in failed.message  # type: ignore[attr-defined]
+    assert failed.message == _frozen_mask(str(exc)) and "upper(INTEGER)" not in failed.message
 
 
-@pytest.mark.parametrize("exc", [duckdb.BinderException(MESSAGE), RuntimeError(MESSAGE)])
+@pytest.mark.parametrize("exc", [_binder_error(), RuntimeError("x" * 290 + " '<(DATE, BIGINT)'"),
+                                 RuntimeError("bad '>=(VARCHAR, DATE)''<(DATE, BIGINT)'")])
 def test_the_error_class_and_the_length_cap_are_the_frozen_ones(
     harness: SimpleNamespace, exc: Exception,
 ) -> None:
-    long = Exception(MESSAGE + " x" * 400)
-    for failing in (exc, long):
-        kept, frozen = (_failed(harness, arm, failing) for arm in ("S", "A"))
-        assert not kept.ok and kept.error_class == frozen.error_class  # type: ignore[attr-defined]
-        assert kept.error_class == harness.clients.classify_exception(failing)  # type: ignore[attr-defined]
-        assert len(kept.message) == len(frozen.message)  # type: ignore[attr-defined]
+    kept, frozen = (_failed(harness, arm, exc) for arm in ("S", "A"))
+
+    assert not kept.ok and kept.error_class == frozen.error_class == _classify(exc)
+    assert len(kept.message) == len(frozen.message) <= 300
+    assert kept.message.replace("'", "").startswith(frozen.message.split("'")[0])
 
 
-@pytest.mark.parametrize("value", ["'PLAIN'", "'(PLAIN)'", "'Name(Value)'", "'1234(INTEGER)'"])
+@pytest.mark.parametrize("signature", ["'+(DECIMAL(18,3), VARCHAR)'", "'~~(VARCHAR, INTEGER)'",
+                                       "'substr(DATE, INTEGER_LITERAL, INTEGER_LITERAL)'",
+                                       '"list_sum(BIGINT[])"'])
+def test_a_quoted_type_signature_survives(harness: SimpleNamespace, signature: str) -> None:
+    message = _failed(harness, "S", RuntimeError(f"no match for {signature}")).message
+
+    assert message == f"no match for {signature}"
+
+
+@pytest.mark.parametrize("value", ["'PLAIN'", "'(PLAIN)'", "'Name(Value)'", "'1234(INTEGER)'",
+                                   "'ACME(LLC)'", "'Smith(JR)'", "'SMITH(JOHN, MARY)'",
+                                   "'Hello()'", "'f(A(12345))'", "'f(DECIMAL(1234,2))'",
+                                   "\"ACME(LLC)\"", "\"x '>=(A)' y\""])
 def test_a_quoted_value_that_is_not_a_signature_stays_masked(
     harness: SimpleNamespace, value: str,
 ) -> None:
-    message = _failed(harness, "S", RuntimeError(f"bad value {value}")).message  # type: ignore[attr-defined]
+    message = _failed(harness, "S", RuntimeError(f"bad value {value}")).message
 
-    assert message == "bad value '?'"
+    assert message == f"bad value {value[0]}?{value[0]}"
