@@ -144,15 +144,23 @@ class NL2SQLConsumer:
             )
             history.append(attempt)
             if attempt.step is None:
-                return SQLPlan(
-                    sql=attempt.sql, valid=True, attempts=len(history),
-                    columns=_output_columns(attempt.sql, self.dialect),
-                    history=history, explain=attempt.explain,
-                )
+                return self._accepted(attempt, history)
+        hinted = next((a for a in history if a.step == "join"), None)
+        # The hint is advice, so it never ends a question: with no repair accepted, the
+        # hinted statement stands when the runtime takes it.
+        if hinted is not None and (checked := _checked(hinted.sql, deps)).step is None:
+            return self._accepted(checked, history)
         return SQLPlan(
             sql=next((a.sql for a in reversed(history) if a.sql), ""),
             valid=False, errors=history[-1].errors if history else [],
             attempts=len(history), history=history,
+        )
+
+    def _accepted(self, attempt: PlanAttempt, history: list[PlanAttempt]) -> SQLPlan:
+        return SQLPlan(
+            sql=attempt.sql, valid=True, attempts=len(history),
+            columns=_output_columns(attempt.sql, self.dialect),
+            history=history, explain=attempt.explain,
         )
 
     def _attempt(
@@ -182,12 +190,7 @@ class NL2SQLConsumer:
         hints = missing_join_predicates(written, sco, relations, self.dialect) if hint else []
         if hints:
             return PlanAttempt(sql, "join", hints)
-        if deps.sql_runtime is None:
-            return PlanAttempt(sql)
-        try:
-            return PlanAttempt(sql, explain=deps.sql_runtime.explain(sql))
-        except Exception as e:  # noqa: BLE001 - the runtime protocol names no error type
-            return PlanAttempt(sql, "runtime", [f"SQL runtime error: {e}"])
+        return _checked(sql, deps)
 
     def explain(self, plan: SQLPlan, deps: ConsumerDeps) -> str:
         if plan.explain is not None:
@@ -211,6 +214,16 @@ class NL2SQLConsumer:
             request.question, plan.sql, exec_data, deps.llm,
         )
         return SQLResult(data=exec_data, summary=summary)
+
+
+def _checked(sql: str, deps: ConsumerDeps) -> PlanAttempt:
+    """The statement accepted, or refused by the runtime's dry run when there is a runtime."""
+    if deps.sql_runtime is None:
+        return PlanAttempt(sql)
+    try:
+        return PlanAttempt(sql, explain=deps.sql_runtime.explain(sql))
+    except Exception as e:  # noqa: BLE001 - the runtime protocol names no error type
+        return PlanAttempt(sql, "runtime", [f"SQL runtime error: {e}"])
 
 
 def _output_columns(sql: str, dialect: str) -> list[str]:
