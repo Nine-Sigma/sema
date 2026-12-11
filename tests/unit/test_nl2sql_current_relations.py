@@ -1,0 +1,192 @@
+"""Unit L2d, 2.2: current relations. A root whose rows are versions of an entity compiles to
+`cur_<root>`, the greatest-version row of each key; a child joined to it on the key and the
+version compiles to `cur_<child>`, its rows at that version. A statement that reads one gets
+its definition inlined before validation. Every expected row is derived from the grain
+fixture's rows in Python, and every compiled relation runs on its DuckDB file.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import duckdb
+import pytest
+
+from sema.consumers.base import ConsumerDeps, ConsumerRequest
+from sema.consumers.nl2sql.consumer import NL2SQLConsumer
+from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
+from sema.consumers.nl2sql.validation import validate_sql_against_sco
+from sema.models.context import JoinPath, JoinPredicate, SemanticContextObject
+from showcase.ontology_query_benchmark.core_s_provider import without_denied
+from tests.support.connector_fixture_grain import (
+    CHILD_JOINS,
+    DENIED_V,
+    GRAIN,
+    fqn,
+    key_groups,
+    read_rows,
+    write_grain_database,
+)
+from tests.unit.pipeline.test_grain_gate import sco as read_sco
+
+pytestmark = pytest.mark.unit
+
+DIALECT = "duckdb"
+MODULE = "sema.consumers.nl2sql.current_relations"
+ROOT, CHILD = "cur_plan_rev", "cur_plan_line"
+DENIED = "plan_title"
+
+
+def _current() -> Any:
+    return importlib.import_module(MODULE)
+
+
+def grain_sco(denied: str | None = None) -> SemanticContextObject:
+    """Every entity of the fixture, with each child's join path to the root."""
+    paths = [JoinPath(from_table="plan_rev", to_table=child, confidence=0.9, join_predicates=[
+        JoinPredicate(left_table="plan_rev", left_column=root_column, right_table=child,
+                      right_column=child_column) for root_column, child_column in pairs])
+        for child, pairs in CHILD_JOINS.items()]
+    context = read_sco(read_rows()).model_copy(update={"join_paths": paths})
+    return without_denied(context, lambda c: c == denied) if denied else context
+
+
+def names(context: SemanticContextObject) -> list[str]:
+    return sorted(r.name for r in _current().current_relations(context))
+
+
+def run(database: Path, sql: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+    with duckdb.connect(str(database), read_only=True) as con:
+        cursor = con.execute(sql)
+        return [d[0] for d in cursor.description], sorted(cursor.fetchall())
+
+
+def latest_rows(table: str, key: tuple[str, ...], by: str) -> dict[tuple[Any, ...], dict[str, Any]]:
+    return {k: max(held, key=lambda r: r[by]) for k, held in key_groups(table, key).items()}
+
+
+def inlined(context: SemanticContextObject, sql: str) -> str:
+    current = _current()
+    return str(current.inline(sql, current.current_relations(context), DIALECT))
+
+
+def test_the_root_and_its_version_scoped_child_compile_and_nothing_else() -> None:
+    assert names(grain_sco()) == [ROOT, CHILD]
+
+
+def test_the_root_relation_holds_the_greatest_version_row_of_each_key(tmp_path: Path) -> None:
+    context = grain_sco(denied=DENIED)
+    database = write_grain_database(tmp_path)
+
+    columns, rows = run(database, inlined(context, f"SELECT * FROM {ROOT}"))
+
+    kept = [c for c in GRAIN["plan_rev"].column_names if c != DENIED]
+    expected = sorted(tuple(r[c] for c in kept)
+                      for r in latest_rows("plan_rev", ("plan_no",), "rev_no").values())
+    assert (columns, rows) == (kept, expected)
+
+
+def test_the_child_relation_holds_its_rows_at_the_current_version(tmp_path: Path) -> None:
+    database = write_grain_database(tmp_path)
+    current = {(k[0], r["rev_no"]) for k, r in latest_rows("plan_rev", ("plan_no",), "rev_no").items()}
+
+    columns, rows = run(database, inlined(grain_sco(), f"SELECT * FROM {CHILD}"))
+
+    expected = sorted(row for row in GRAIN["plan_line"].rows if (row[1], row[2]) in current)
+    assert columns == list(GRAIN["plan_line"].column_names)
+    assert rows == expected
+    assert 2 not in {row[1] for row in rows}, "the older-version decoy's key has no row"
+
+
+@pytest.mark.parametrize("denied", [DENIED_V, "plan_no"])
+def test_a_denied_key_or_version_compiles_nothing(denied: str) -> None:
+    assert names(grain_sco(denied=denied)) == []
+
+
+def test_a_statement_that_reads_a_current_relation_is_inlined_valid_and_runs(
+    tmp_path: Path,
+) -> None:
+    context = grain_sco()
+    sql = (f"SELECT r.plan_no, COUNT(*) AS n FROM {ROOT} AS r JOIN {CHILD} AS c "
+           "ON c.plan_no = r.plan_no GROUP BY r.plan_no")
+
+    whole = inlined(context, sql)
+
+    assert whole.upper().startswith("WITH") and whole != sql
+    assert validate_sql_against_sco(whole, context, dialect=DIALECT) == []
+    assert run(write_grain_database(tmp_path), whole)[1] == [(1, 2), (3, 1)]
+    assert inlined(context, whole) == whole
+
+
+def test_a_model_cte_that_reads_a_current_relation_comes_after_it(tmp_path: Path) -> None:
+    sql = f"WITH t AS (SELECT plan_no FROM {ROOT}) SELECT COUNT(*) FROM t"
+
+    whole = inlined(grain_sco(), sql)
+
+    assert run(write_grain_database(tmp_path), whole)[1] == [(3,)]
+
+
+@pytest.mark.parametrize("sql", [
+    f"WITH {ROOT} AS (SELECT plan_no FROM fixident.yard.plan_rev) SELECT * FROM {ROOT}",
+    "SELECT plan_no FROM fixident.yard.plan_rev",
+    f"SELECT plan_no FROM fixident.yard.{ROOT}",
+    "SELECT FROM WHERE (",
+])
+def test_a_statement_that_reads_no_relation_of_ours_stays_as_written(sql: str) -> None:
+    assert inlined(grain_sco(), sql) == sql
+
+
+def test_a_stored_table_of_the_same_name_compiles_nothing() -> None:
+    context = grain_sco()
+    clash = context.physical_assets[0].model_copy(update={"table": ROOT})
+
+    assert ROOT not in names(context.model_copy(
+        update={"physical_assets": [*context.physical_assets, clash]}))
+
+
+@pytest.mark.parametrize("max_chars", [10**9, 4000, 1])
+def test_the_prompt_lists_each_relation_beside_its_raw_table_at_every_cut(max_chars: int) -> None:
+    prompt = build_sql_prompt(grain_sco(), "Which plan?", dialect=DIALECT, max_chars=max_chars)
+
+    lines = {line.strip().split(":", 1)[0]: line for line in prompt.splitlines()}
+    assert fqn("plan_rev") in lines[ROOT] and fqn("plan_line") in lines[CHILD]
+    assert f"{CHILD}.plan_no = {ROOT}.plan_no" in lines[CHILD]
+
+
+def test_a_context_with_no_root_renders_no_relation_and_plans_as_written() -> None:
+    context = grain_sco(denied=DENIED_V)
+    sql = "SELECT plan_no FROM fixident.yard.plan_rev"
+    llm = MagicMock()
+    llm.invoke.return_value = MagicMock(content=sql)
+
+    plan = NL2SQLConsumer(dialect=DIALECT).plan(
+        ConsumerRequest(question="Which plan?", operation="plan"), context,
+        ConsumerDeps(llm=llm))
+
+    assert "cur_" not in "\n".join(render_sections(context, DIALECT))
+    assert (plan.sql, [a.step for a in plan.history]) == (sql, [None])
+
+
+def test_the_consumer_plans_the_inlined_statement_and_never_a_one_row_step() -> None:
+    llm = MagicMock()
+    llm.invoke.return_value = MagicMock(content=f"SELECT COUNT(*) FROM {CHILD}")
+
+    plan = NL2SQLConsumer(dialect=DIALECT).plan(
+        ConsumerRequest(question="How many lines?", operation="plan"), grain_sco(),
+        ConsumerDeps(llm=llm))
+
+    assert plan.valid and plan.sql.upper().startswith("WITH")
+    assert [a.step for a in plan.history] == [None]
+    assert importlib.util.find_spec("sema.consumers.nl2sql.one_row") is None
+
+
+def test_the_module_imports_nothing_from_the_prompt_or_the_consumer() -> None:
+    path = Path(importlib.util.find_spec(MODULE).origin or "")
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+
+    assert not [m for m in imported if ".prompting" in m or m.endswith(".consumer")]
