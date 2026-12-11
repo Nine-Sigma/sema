@@ -61,7 +61,7 @@ def _build_prompt_parts(
         "Do not use any table or column not listed.\n",
         *render_sections(sco, dialect, types),
     ]
-    _add_rules_and_question(parts, question)
+    _add_rules_and_question(parts, question, _bare_name_exception(sco))
     return parts
 
 
@@ -81,7 +81,7 @@ def render_sections(
     _add_metrics_section(parts, sco)
     _add_ancestry_section(parts, sco)
     _add_result_shape(parts, sco)
-    _add_dialect_notes(parts, dialect)
+    _add_dialect_notes(parts, dialect, _bare_name_exception(sco))
     return parts
 
 
@@ -93,6 +93,9 @@ def _add_current_relations_section(parts: list[str], sco: SemanticContextObject)
         return
     roots = {r.root: r.name for r in relations if r.is_root}
     parts.append("\nCURRENT RELATIONS (each is defined for you: read it by its name alone):")
+    parts.append("  Each has the same columns as its raw table. Unless the question asks for "
+                 "history across versions, read the cur_* relation by its bare name instead of "
+                 "the raw table.")
     for r in relations:
         key = ", ".join(r.key)
         if r.is_root:
@@ -104,6 +107,13 @@ def _add_current_relations_section(parts: list[str], sco: SemanticContextObject)
         on = " AND ".join(f"{r.name}.{c} = {root}.{k}" for c, k in pairs)
         parts.append(f"  {r.name}: the rows of {r.table} at the greatest {r.version} of each "
                      f"{key} in {r.root}; join {root} on {on}")
+
+
+def _bare_name_exception(sco: SemanticContextObject) -> str:
+    """The qualified-name rule's exception, stated only when a current relation compiles."""
+    if not current_relations(sco):
+        return ""
+    return ", except for CURRENT RELATIONS, which are read by their bare name"
 
 
 def _truncate_prompt(
@@ -176,7 +186,8 @@ def _build_with_cuts(
     if not skip_ancestry:
         _add_ancestry_section(parts, sco)
     _add_result_shape(parts, sco)
+    exception = _bare_name_exception(sco)
     if not skip_dialect:
-        _add_dialect_notes(parts, dialect)
-    _add_rules_and_question(parts, question)
+        _add_dialect_notes(parts, dialect, exception)
+    _add_rules_and_question(parts, question, exception)
     return "\n".join(parts)

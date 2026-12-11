@@ -341,12 +341,12 @@ def _add_result_shape(
 
 
 def _add_dialect_notes(
-    parts: list[str], dialect: str,
+    parts: list[str], dialect: str, exception: str = "",
 ) -> None:
     if dialect == "databricks":
         parts.append("\nDIALECT NOTES (Databricks SQL):")
         parts.append(
-            "- Use fully qualified names: catalog.schema.table"
+            "- Use fully qualified names: catalog.schema.table" + exception
         )
         parts.append(
             "- Use backticks for reserved words: `select`, `table`"
@@ -359,7 +359,7 @@ def _add_dialect_notes(
         )
     elif dialect == "duckdb":
         parts.append("\nDIALECT NOTES (DuckDB SQL):")
-        parts.append("- Use the table names as listed: catalog.schema.table")
+        parts.append("- Use the table names as listed: catalog.schema.table" + exception)
         parts.append(
             "- Use double quotes for an identifier that is a reserved word "
             "or holds a character other than letters, digits or underscores"
@@ -376,7 +376,7 @@ def _add_dialect_notes(
 
 
 def _add_rules_and_question(
-    parts: list[str], question: str,
+    parts: list[str], question: str, exception: str = "",
 ) -> None:
     parts.append("\nRULES:")
     parts.append(
@@ -391,7 +391,7 @@ def _add_rules_and_question(
         "- Column names are exact — copy them precisely as shown"
     )
     parts.append(
-        "- Use fully qualified table names (catalog.schema.table)"
+        "- Use fully qualified table names (catalog.schema.table)" + exception
     )
     parts.append(f"\nQuestion: {question}")
     parts.append(
