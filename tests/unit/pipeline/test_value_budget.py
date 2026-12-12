@@ -168,6 +168,15 @@ def test_a_budget_that_holds_every_anchor_line_drops_no_anchor() -> None:
     assert fit_values(sco, budget_chars(sco)) == sco
 
 
+def test_anchors_fitted_first_leave_each_value_list_its_last_value() -> None:
+    values = column("grade_code", ("A" * 20, "B" * 20), labeled=False)
+    anchors = [anchor(f"G{i:02d}", (f"{i:02d}AA", f"{i:02d}BB", f"{i:02d}CC"))
+               for i in range(50)]  # fmt: skip
+    sco = SemanticContextObject(governed_values=[values], hierarchy_anchors=anchors)
+
+    assert codes(fitted(sco, 20 + sum(map(line_chars, anchors)) + 5)["grade_code"])
+
+
 @pytest.mark.parametrize("sco", [
     SemanticContextObject(governed_values=[column("kind_code", LONG)]),
     SemanticContextObject(),
