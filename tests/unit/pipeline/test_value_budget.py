@@ -129,6 +129,45 @@ def test_a_cut_value_list_ranks_by_the_anchors_untrimmed_members() -> None:
     assert codes(cut_values) == list(LONG[-40:][: len(codes(cut_values))])
 
 
+def scored_anchors(count: int) -> list[HierarchyAnchor]:
+    return [anchor(f"G{i:02d}", (f"M{i:02d}A", f"M{i:02d}B")).model_copy(
+        update={"score": ((i * 7) % count) / count}) for i in range(count)]  # fmt: skip
+
+
+def line_chars(a: HierarchyAnchor) -> int:
+    return len(f"{a.table}.{a.column}: {a.code} ({a.label}), {a.member_count} members: ")
+
+
+def test_anchor_lines_over_the_budget_drop_whole_anchors_lowest_score_first() -> None:
+    anchors = scored_anchors(20)
+    values = column("grade_code", ("A", "B", "C"))
+    sco = SemanticContextObject(governed_values=[values], hierarchy_anchors=anchors)
+    budget = sum(map(line_chars, anchors)) // 2
+
+    kept = fitted_anchors(sco, budget)
+
+    kept_codes = {k.code for k in kept}
+    dropped = [a for a in anchors if a.code not in kept_codes]
+    assert kept and dropped
+    assert max(a.score for a in dropped) <= min(a.score for a in kept)
+    assert sum(map(line_chars, kept)) <= budget
+    assert [k.code for k in kept] == [a.code for a in anchors if a.code in kept_codes]
+    assert codes(fitted(sco, budget)["grade_code"])  # the value list keeps a value
+
+
+def test_a_budget_that_holds_every_anchor_line_drops_no_anchor() -> None:
+    from sema.pipeline.value_budget import budget_chars, fit_values
+
+    anchors = scored_anchors(20)
+    sco = SemanticContextObject(hierarchy_anchors=anchors)
+
+    kept = fitted_anchors(sco, sum(map(line_chars, anchors)) + 10)
+
+    assert [k.code for k in kept] == [a.code for a in anchors]
+    assert any(k.truncated for k in kept)
+    assert fit_values(sco, budget_chars(sco)) == sco
+
+
 @pytest.mark.parametrize("sco", [
     SemanticContextObject(governed_values=[column("kind_code", LONG)]),
     SemanticContextObject(),
