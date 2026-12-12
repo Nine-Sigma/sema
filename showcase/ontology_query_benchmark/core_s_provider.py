@@ -51,9 +51,18 @@ class CoreSContextProvider:
     def __call__(self, question: str, is_denied: Callable[[str], bool]) -> CoreSContext:
         if self.embedder is not None:
             self.embedder.texts.clear()
-        sco = without_denied(prune_to_sco(self.engine.retrieve(question)), is_denied)
-        if self.budget_tokens is not None and self.estimate_tokens is not None:
-            sco = fitted(sco, question, self.budget_tokens, self.estimate_tokens, self.frame)
+        found = self.engine.retrieve(question)
+        if self.budget_tokens is None or self.estimate_tokens is None:
+            sco = without_denied(prune_to_sco(found), is_denied)
+        else:
+            budget, estimate = self.budget_tokens, self.estimate_tokens
+
+            def fits(pruned: SemanticContextObject) -> bool:
+                return _overshoot(without_denied(pruned, is_denied), question, budget,
+                                  estimate, self.frame) <= 0  # fmt: skip
+
+            sco = without_denied(prune_to_sco(found, fits=fits), is_denied)
+            sco = fitted(sco, question, budget, estimate, self.frame)
         self.last_sco = sco
         text = "\n".join(render_sections(sco, DuckDBConnector.sql_dialect or ""))
         embedded = tuple(self.embedder.texts) if self.embedder is not None else ()

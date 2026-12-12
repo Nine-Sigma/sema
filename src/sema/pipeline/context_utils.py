@@ -50,12 +50,20 @@ def _filter_entity_candidates(
     admitted: set[str] = set()
     kept: list[dict[str, Any]] = []
     for c in ranked:
-        table = f"{c.get('catalog')}.{c.get('schema')}.{c.get('table')}"
+        table = _entity_table(c)
         if table not in admitted and len(admitted) < max_entities:
             admitted.add(table)
         if table in admitted:
             kept.append(c)
     return kept
+
+
+def _candidate_table_count(candidate_set: SemanticCandidateSet) -> int:
+    return len({_entity_table(c) for c in candidate_set.candidates if c.get("type") == "entity"})
+
+
+def _entity_table(candidate: dict[str, Any]) -> str:
+    return f"{candidate.get('catalog')}.{candidate.get('schema')}.{candidate.get('table')}"
 
 
 def _build_entities_and_assets(

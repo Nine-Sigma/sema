@@ -88,7 +88,7 @@ def _shop_sco() -> SemanticContextObject:
 
 def _provider(sco: SemanticContextObject, mp: pytest.MonkeyPatch) -> Any:
     """The core S provider, with retrieval and pruning replaced by a fixed SCO."""
-    mp.setattr(core_s_provider, "prune_to_sco", lambda found: found)
+    mp.setattr(core_s_provider, "prune_to_sco", lambda found, **_: found)
     provider = core_s_provider.CoreSContextProvider(MagicMock())
     provider.engine = SimpleNamespace(retrieve=lambda question: sco)  # type: ignore[assignment]
     return provider
