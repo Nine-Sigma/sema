@@ -13,9 +13,9 @@ def fit_values(sco: SemanticContextObject, budget: int | None) -> SemanticContex
     labels and anchor lines.
 
     Anchor lines come off the budget first; when they do not fit beside one value per list,
-    whole anchors go, lowest score first. The shortest list is then fitted first, so a list
-    under its share keeps every value and returns the rest of its share to the lists after
-    it. No budget gives the SCO as it is.
+    whole anchors go, lowest score first, and anchor codes never take that held value. The
+    shortest list is then fitted first, so a list under its share keeps every value and
+    returns the rest of its share to the lists after it. No budget gives the SCO as it is.
     """
     if budget is None or not (sco.governed_values or sco.hierarchy_anchors):
         return sco
@@ -23,9 +23,14 @@ def fit_values(sco: SemanticContextObject, budget: int | None) -> SemanticContex
     fitted: list[GovernedValue | HierarchyAnchor] = [*sco.governed_values, *anchors]
     order = sorted(range(len(fitted)), key=lambda i: _chars(fitted[i]))
     remaining = budget - sum(map(_line_chars, anchors))
+    reserve = sum(map(_shortest, sco.governed_values))
     for done, i in enumerate(order):
-        share = remaining // (len(order) - done)
-        fitted[i] = _fit_list(sco, fitted[i], share)
+        item = fitted[i]
+        if isinstance(item, GovernedValue):
+            reserve -= _shortest(item)
+        held = reserve if isinstance(item, HierarchyAnchor) else 0
+        share = (remaining - held) // (len(order) - done)
+        fitted[i] = _fit_list(sco, item, share)
         remaining -= _chars(fitted[i])
     return sco.model_copy(update={
         "governed_values": [f for f in fitted if isinstance(f, GovernedValue)],
@@ -47,8 +52,7 @@ def budget_chars(sco: SemanticContextObject) -> int:
 def _anchors_kept(sco: SemanticContextObject, budget: int) -> list[HierarchyAnchor]:
     """The highest-scored anchors whose lines fit beside each value list's shortest value,
     in their given order."""
-    room = budget - sum(min(value_chars([v]) for v in g.values)
-                        for g in sco.governed_values if g.values)  # fmt: skip
+    room = budget - sum(map(_shortest, sco.governed_values))
     kept: set[int] = set()
     by_score = sorted(range(len(sco.hierarchy_anchors)),
                       key=lambda i: -sco.hierarchy_anchors[i].score)  # fmt: skip
@@ -58,6 +62,11 @@ def _anchors_kept(sco: SemanticContextObject, budget: int) -> list[HierarchyAnch
             break
         kept.add(i)
     return [a for i, a in enumerate(sco.hierarchy_anchors) if i in kept]
+
+
+def _shortest(value: GovernedValue) -> int:
+    """The characters of the list's shortest value, held for it while anchors are fitted."""
+    return min((value_chars([v]) for v in value.values), default=0)
 
 
 def _line_chars(anchor: HierarchyAnchor) -> int:
