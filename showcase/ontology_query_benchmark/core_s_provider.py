@@ -1,8 +1,8 @@
 """Arm S's context from SEMA's own query path, for a connector-built graph.
 
 The text is the core prompt's context sections for the question's pruned SCO, without the
-core frame, rules or question (the harness adds its own). The DuckDB dialect is named
-because the sealed-set runner executes through the DuckDB connector.
+core frame, rules or question (the harness adds its own). The dialect defaults to
+DuckDB's, through whose connector the sealed-set runner executes.
 """
 
 import hashlib
@@ -41,12 +41,13 @@ class CoreSContextProvider:
 
     def __init__(self, driver: Any, embedder: Any = None, budget_tokens: int | None = None,
                  estimate_tokens: Callable[[str], int] | None = None,
-                 frame: Callable[[str], str] = str) -> None:  # fmt: skip
+                 frame: Callable[[str], str] = str,
+                 dialect: str = DuckDBConnector.sql_dialect or "") -> None:  # fmt: skip
         self.embedder = None if embedder is None else CountingEmbedder(embedder)
         self.engine = RetrievalEngine(driver, embedder=self.embedder)
         self.last_sco: SemanticContextObject | None = None
         self.budget_tokens, self.estimate_tokens = budget_tokens, estimate_tokens
-        self.frame = frame
+        self.frame, self.dialect = frame, dialect
 
     def __call__(self, question: str, is_denied: Callable[[str], bool]) -> CoreSContext:
         if self.embedder is not None:
@@ -59,35 +60,36 @@ class CoreSContextProvider:
 
             def fits(pruned: SemanticContextObject) -> bool:
                 return _overshoot(without_denied(pruned, is_denied), question, budget,
-                                  estimate, self.frame) <= 0  # fmt: skip
+                                  estimate, self.frame, self.dialect) <= 0  # fmt: skip
 
             sco = without_denied(prune_to_sco(found, fits=fits), is_denied)
-            sco = fitted(sco, question, budget, estimate, self.frame)
+            sco = fitted(sco, question, budget, estimate, self.frame, self.dialect)
         self.last_sco = sco
-        text = "\n".join(render_sections(sco, DuckDBConnector.sql_dialect or ""))
+        text = "\n".join(render_sections(sco, self.dialect))
         embedded = tuple(self.embedder.texts) if self.embedder is not None else ()
         return CoreSContext(text, hashlib.sha256(text.encode()).hexdigest(), embedded=embedded)
 
 
 def fitted(sco: SemanticContextObject, question: str, budget_tokens: int,
            estimate_tokens: Callable[[str], int],
-           frame: Callable[[str], str] = str) -> SemanticContextObject:  # fmt: skip
+           frame: Callable[[str], str] = str,
+           dialect: str = DuckDBConnector.sql_dialect or "") -> SemanticContextObject:  # fmt: skip
     """The SCO at the largest value budget whose whole prompt is within core generation's
     bound, which the framed text's own characters per token set."""
-    if _overshoot(sco, question, budget_tokens, estimate_tokens, frame) <= 0:
+    if _overshoot(sco, question, budget_tokens, estimate_tokens, frame, dialect) <= 0:
         return sco
     total = sum(value_chars(g.values) for g in sco.governed_values)
     first_over = bisect_left(range(total + 1), True, key=lambda chars: _overshoot(
-        fit_values(sco, chars), question, budget_tokens, estimate_tokens, frame) > 0)
+        fit_values(sco, chars), question, budget_tokens, estimate_tokens, frame, dialect) > 0)
     return fit_values(sco, max(first_over - 1, 0))
 
 
 def _overshoot(sco: SemanticContextObject, question: str, budget_tokens: int,
-               estimate_tokens: Callable[[str], int], frame: Callable[[str], str]) -> int:
+               estimate_tokens: Callable[[str], int], frame: Callable[[str], str],
+               dialect: str) -> int:
     """Above 0 when the uncut prompt is past `budget * len(framed) // tokens`, core
     generation's bound, or the unframed text, which the runner measures for overflow, is
     over its budget."""
-    dialect = DuckDBConnector.sql_dialect or ""
     text = "\n".join(render_sections(sco, dialect))
     framed = frame(text)
     bound = budget_tokens * len(framed) // max(estimate_tokens(framed), 1)

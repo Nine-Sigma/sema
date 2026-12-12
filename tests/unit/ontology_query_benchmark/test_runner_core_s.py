@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
 from showcase.ontology_query_benchmark import (
     core_generation,
     core_s_provider,
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.unit
 def _dialects(monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[str, set[str]]:
     """The provider's text and every dialect it rendered or measured a prompt in."""
     seen: set[str] = set()
-    render, prompt = core_s_provider.render_sections, core_s_provider.build_sql_prompt
+    render, prompt = render_sections, build_sql_prompt
 
     def render_spy(sco: Any, dialect: str) -> Any:
         seen.add(dialect)
