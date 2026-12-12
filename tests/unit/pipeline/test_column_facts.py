@@ -321,11 +321,11 @@ def test_facts_in_the_graph_reach_their_column_as_notes() -> None:
 
     line = table_line(context(MappingGraph({"Hull": [row]}, ["Hull"]), QUESTION), "hull_rev")
 
-    assert ("hull_no (0 in 43% of rows; one value per Hull, repeated on each of its rows)"
-            in line)
-    assert "rev_no (NULL in 14% of rows)" in line
-    assert "keel_class (NULL in under 1% of rows)" in line
-    assert "paint_band (NULL in over 99% of rows)" in line
+    assert ("hull_no (type: string; 0 in 43% of rows; one value per Hull, repeated on each of "
+            "its rows)" in line)
+    assert "rev_no (type: string; NULL in 14% of rows)" in line
+    assert "keel_class (type: string; NULL in under 1% of rows)" in line
+    assert "paint_band (type: string; NULL in over 99% of rows)" in line
 
 
 def test_a_share_of_zero_renders_no_note() -> None:
@@ -333,7 +333,7 @@ def test_a_share_of_zero_renders_no_note() -> None:
 
     line = table_line(context(MappingGraph({"Hull": [row]}, ["Hull"]), QUESTION), "hull_rev")
 
-    assert "(" not in line
+    assert "(" not in line.replace(" (type: string)", "")
 
 
 def _prompt(defined: bool, counted: bool, max_chars: int = 10**6) -> str:

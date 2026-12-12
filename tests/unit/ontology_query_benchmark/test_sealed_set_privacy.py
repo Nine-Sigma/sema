@@ -160,6 +160,28 @@ def test_main_gives_arm_s_the_core_path_provider(
     assert not isinstance(provider, SContextProvider)
 
 
+def test_main_gives_the_provider_the_profiles_budget_and_the_harness_estimator(
+    frozen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile_path = materialize(tmp_path / "sealed_set", frozen)
+    module, seen, loaded = _sealed_set(), {}, []
+    load_harness = module.ru.load_harness
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "")
+    monkeypatch.setattr(module, "require_clean_process", lambda *_, **__: None)
+    monkeypatch.setattr(module, "model_client", lambda *_, **__: "mocked-model")
+    monkeypatch.setattr(module, "run_sealed_set", lambda *_, **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(module.ru, "load_harness",
+                        lambda *a, **k: loaded.append(load_harness(*a, **k)) or loaded[-1])
+
+    module.main(["--profile", str(profile_path), "--arms", "S", "--repetitions", "1",
+                 "--report", str(tmp_path / "report.md")])  # fmt: skip
+
+    provider = seen["s_provider"]
+    budget = module.load_sealed_profile(profile_path).knobs.budget_tokens
+    assert budget and provider.budget_tokens == budget
+    assert provider.estimate_tokens is loaded[0].context.estimate_tokens
+
+
 def test_found_values_are_normalized_by_the_writers_rule_before_scoring(
     sealed_run: Callable[[], SealedRun],
 ) -> None:

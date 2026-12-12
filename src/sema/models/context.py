@@ -42,6 +42,8 @@ class ResolvedProperty(BaseModel):
     zero_share: float | None = Field(default=None, exclude_if=lambda v: v is None)
     # The entities whose every row holds one value of this column.
     constant_per: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    # Rendered in the prompt only: a serialized context stays as it was.
+    data_type: str | None = Field(default=None, exclude=True)
 
 
 class ResolvedEntity(BaseModel):
@@ -95,6 +97,8 @@ class GovernedValue(BaseModel):
     values: list[dict[str, str | None]] = Field(default_factory=list)
     vocabulary: str | None = None
     ambiguous: bool = False
+    truncated: bool = Field(default=False, exclude_if=lambda truncated: not truncated)
+    term_codes: list[str] = Field(default_factory=list, exclude_if=lambda codes: not codes)
 
 
 class ResolvedMetric(BaseModel):

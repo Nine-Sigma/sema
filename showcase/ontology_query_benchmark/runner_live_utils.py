@@ -8,10 +8,11 @@ executor reads through a `sema` Connector.
 
 import argparse
 import json
+import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from types import SimpleNamespace
@@ -91,9 +92,11 @@ class ConnectorExecutor:
     """
 
     def __init__(self, harness: SimpleNamespace, connector: Connector,
-                 statement_timeout_s: float) -> None:  # fmt: skip
+                 statement_timeout_s: float, *,
+                 keep_type_signatures: bool = False) -> None:  # fmt: skip
         self.harness, self.connector = harness, connector
         self.statement_timeout_s = statement_timeout_s
+        self.keep_type_signatures = keep_type_signatures
 
     def execute(self, sql: str, row_limit: int) -> Any:
         start = time.perf_counter()
@@ -105,10 +108,62 @@ class ConnectorExecutor:
             return self.harness.models.Execution(False, (), (), time.perf_counter() - start,
                                                  word, str(exc))  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - every failure becomes a classified outcome
-            return self.harness.clients.failed_execution(exc, time.perf_counter() - start)
+            clients = self.harness.clients
+            failed = clients.failed_execution(exc, time.perf_counter() - start)
+            if not self.keep_type_signatures:
+                return failed
+            message = mask_keeping_type_signatures(str(exc), clients.sanitize_message)
+            return self.harness.models.Execution(False, (), (), failed.latency_s,
+                                                 failed.error_class, message)  # fmt: skip
         normal = tuple(tuple(normalize(cell) for cell in row) for row in rows)
         return self.harness.models.Execution(True, tuple(columns), normal,
                                              time.perf_counter() - start)  # fmt: skip
+
+
+def mask_keeping_type_signatures(message: str, sanitize: Callable[[str], str]) -> str:
+    """`sanitize`, the frozen harness's message mask, except that a quoted type signature such
+    as '>=(VARCHAR, DATE)' stays, so a repair can see the type mismatch.
+
+    A signature is an operator or a lower-case function name and a parenthesized list of SQL
+    type keywords. Quoted spans are found in the harness's order, single then double;
+    any other span is masked as the harness masks it. Each signature is held by a run of one
+    private-use character of its length, so the harness's digit mask and cap apply unchanged.
+    """
+    # shortcut: a quoted value shaped like 'name(DATE)' passes as a signature; add a dialect's
+    # type keywords if a receipt shows one.
+    keyword = ("BIGINT|INTEGER|SMALLINT|TINYINT|HUGEINT|UBIGINT|UINTEGER|USMALLINT|UTINYINT|"
+               r"UHUGEINT|DECIMAL(?:\(\d{1,3}(?:, ?\d{1,3})?\))?|DOUBLE|FLOAT|REAL|VARCHAR|BLOB|"
+               "BOOLEAN|DATE|TIME|TIMESTAMP(?: WITH TIME ZONE)?|INTERVAL|UUID|NULL|ANY|"
+               "INTEGER_LITERAL|STRING_LITERAL")
+    type_name = rf"(?:{keyword})(?:\[\])*"
+    signature = re.compile(rf"(?:[a-z_][a-z0-9_]*|[<>=!+\-*/%|^~&@]+)"
+                           rf"\({type_name}(?:, ?{type_name})*\)")  # fmt: skip
+    kept: list[str] = []
+
+    def hold(quote: str) -> Callable[[re.Match[str]], str]:
+        def one(match: re.Match[str]) -> str:
+            if not signature.fullmatch(match[1]):
+                return f"{quote}?{quote}"
+            kept.append(match[0])
+            return chr(0xF0000 + len(kept) - 1) * len(match[0])
+
+        return one
+
+    text = re.sub("[\U000F0000-\U000FFFFF]", "", message)
+    text = re.sub(r"'((?:[^'\\]|\\.)*)'", hold("'"), text)
+    text = sanitize(re.sub(r'"((?:[^"\\]|\\.)*)"', hold('"'), text))
+    for n, span in enumerate(kept):
+        held = re.search(f"{chr(0xF0000 + n)}+", text)
+        if held:
+            text = text[: held.start()] + span[: len(held[0])] + text[held.end() :]
+    return text
+
+
+def arm_executors(harness: SimpleNamespace, connector: Connector, statement_timeout_s: float,
+                  arms: Sequence[str]) -> dict[str, ConnectorExecutor]:  # fmt: skip
+    """One connector executor per arm; only arm S's keeps quoted type signatures for repair."""
+    return {arm: ConnectorExecutor(harness, connector, statement_timeout_s,
+                                   keep_type_signatures=arm == "S") for arm in arms}  # fmt: skip
 
 
 def add_s_args(parser: argparse.ArgumentParser) -> None:

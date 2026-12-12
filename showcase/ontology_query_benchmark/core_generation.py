@@ -118,7 +118,8 @@ def _outcome(plan: SQLPlan, session: _Session) -> dict[str, Any]:
     gated = iter(session.refusals)
     errors = [next(gated, "sql_error") if a.step == "runtime" else _error_class(a)
               for a in plan.history]  # fmt: skip
-    attempts = [{"attempt": n, "sql": a.sql or None, "error_class": errors[n - 1]}
+    attempts = [{"attempt": n, "sql": a.sql or None, "error_class": errors[n - 1],
+                 "step": a.step, "errors": list(a.errors)}
                 for n, a in enumerate(plan.history, start=1)]  # fmt: skip
     shared = {"sql": plan.sql or None, "attempts": attempts, "repairs": len(attempts) - 1}
     execution = session.execution

@@ -147,7 +147,18 @@ class CypherQueries:
             "jp.cardinality_hint AS cardinality_hint, "
             "jp.sql_snippet AS sql_snippet, "
             "jp.confidence AS confidence, "
-            "jp.source_schema AS source_schema"
+            "jp.source_schema AS source_schema, "
+            "[(jp)-[:USES]->(u:Table) | "
+            "{catalog: u.catalog, schema: u.schema_name, table: u.name}] AS endpoints"
+        )
+
+    @staticmethod
+    def entities_on_table() -> str:
+        return (
+            "MATCH (e:Entity)-[:ENTITY_ON_TABLE]->(t:Table) "
+            "WHERE t.name = $table_name AND t.schema_name = $schema_name "
+            "AND (t.catalog = $catalog OR $catalog IS NULL) "
+            "RETURN DISTINCT e.name AS entity_name"
         )
 
     @staticmethod

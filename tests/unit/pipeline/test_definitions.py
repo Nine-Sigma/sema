@@ -184,7 +184,7 @@ def _defined_row() -> dict[str, Any]:
 def test_definitions_in_the_graph_reach_the_context_on_one_line_each() -> None:
     text = "\n".join(context(MappingGraph({"Hull": [_defined_row()]}, ["Hull"]), QUESTION))
 
-    assert "paint_band (definition: the band of paint, by colour)" in text
+    assert "paint_band (type: string; definition: the band of paint, by colour)" in text
     assert f"TABLE DEFINITIONS:\n  {fqn('hull_rev')}: one row per revision of a hull" in text
 
 

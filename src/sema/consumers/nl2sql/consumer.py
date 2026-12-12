@@ -15,7 +15,12 @@ from sema.consumers.base import (
     ConsumerResult,
     ContextProfile,
 )
-from sema.consumers.nl2sql.one_row import one_row_rejections
+from sema.consumers.nl2sql.current_relations import (
+    CurrentRelation,
+    current_relations,
+    inline,
+)
+from sema.consumers.nl2sql.join_completeness import missing_join_predicates
 from sema.models.context import SemanticContextObject
 
 
@@ -23,7 +28,7 @@ from sema.models.context import SemanticContextObject
 class PlanAttempt:
     """One generation: its statement, and the step that refused it, if any.
 
-    `step` is "model", "validation", "one_row" or "runtime"; None for an accepted
+    `step` is "model", "validation", "join" or "runtime"; None for an accepted
     statement.
     """
 
@@ -128,25 +133,34 @@ class NL2SQLConsumer:
             max_chars=self.max_prompt_chars,
         )
         history: list[PlanAttempt] = []
+        relations = current_relations(sco)
         for _ in range(self.max_repairs + 1):
-            # The one-row hint is conditional: it is given once, while a repair remains.
-            one_row = len(history) < self.max_repairs and not any(
-                a.step == "one_row" for a in history
+            # The join hint is conditional: it is given once, while a repair remains.
+            hint = len(history) < self.max_repairs and not any(
+                a.step == "join" for a in history
             )
             attempt = self._attempt(
-                prompt + _repair_feedback(history), sco, deps, one_row,
+                prompt + _repair_feedback(history), sco, deps, relations, hint,
             )
             history.append(attempt)
             if attempt.step is None:
-                return SQLPlan(
-                    sql=attempt.sql, valid=True, attempts=len(history),
-                    columns=_output_columns(attempt.sql, self.dialect),
-                    history=history, explain=attempt.explain,
-                )
+                return self._accepted(attempt, history)
+        hinted = next((a for a in history if a.step == "join"), None)
+        # The hint is advice, so it never ends a question: with no repair accepted, the
+        # hinted statement stands when the runtime takes it.
+        if hinted is not None and (checked := _checked(hinted.sql, deps)).step is None:
+            return self._accepted(checked, history)
         return SQLPlan(
             sql=next((a.sql for a in reversed(history) if a.sql), ""),
             valid=False, errors=history[-1].errors if history else [],
             attempts=len(history), history=history,
+        )
+
+    def _accepted(self, attempt: PlanAttempt, history: list[PlanAttempt]) -> SQLPlan:
+        return SQLPlan(
+            sql=attempt.sql, valid=True, attempts=len(history),
+            columns=_output_columns(attempt.sql, self.dialect),
+            history=history, explain=attempt.explain,
         )
 
     def _attempt(
@@ -154,10 +168,12 @@ class NL2SQLConsumer:
         prompt: str,
         sco: SemanticContextObject,
         deps: ConsumerDeps,
-        one_row: bool,
+        relations: list[CurrentRelation],
+        hint: bool,
     ) -> PlanAttempt:
-        """One generation and its checks. Only the model call and the runtime call are
-        guarded: an error raised by a check is a defect and must surface."""
+        """One generation, with the current relations it reads inlined, and its checks.
+        Only the model call and the runtime call are guarded: an error raised by a check is
+        a defect and must surface."""
         from sema.consumers.nl2sql.validation import (
             validate_sql_against_sco,
         )
@@ -166,19 +182,15 @@ class NL2SQLConsumer:
             response = deps.llm.invoke(prompt)  # type: ignore[union-attr]
         except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
             return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
-        sql = _extract_sql(response)
+        written = _extract_sql(response)
+        sql = inline(written, relations, self.dialect)
         errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
         if errors:
             return PlanAttempt(sql, "validation", errors)
-        hints = one_row_rejections(sql, sco.entities, self.dialect) if one_row else []
+        hints = missing_join_predicates(written, sco, relations, self.dialect) if hint else []
         if hints:
-            return PlanAttempt(sql, "one_row", hints)
-        if deps.sql_runtime is None:
-            return PlanAttempt(sql)
-        try:
-            return PlanAttempt(sql, explain=deps.sql_runtime.explain(sql))
-        except Exception as e:  # noqa: BLE001 - the runtime protocol names no error type
-            return PlanAttempt(sql, "runtime", [f"SQL runtime error: {e}"])
+            return PlanAttempt(sql, "join", hints)
+        return _checked(sql, deps)
 
     def explain(self, plan: SQLPlan, deps: ConsumerDeps) -> str:
         if plan.explain is not None:
@@ -204,6 +216,16 @@ class NL2SQLConsumer:
         return SQLResult(data=exec_data, summary=summary)
 
 
+def _checked(sql: str, deps: ConsumerDeps) -> PlanAttempt:
+    """The statement accepted, or refused by the runtime's dry run when there is a runtime."""
+    if deps.sql_runtime is None:
+        return PlanAttempt(sql)
+    try:
+        return PlanAttempt(sql, explain=deps.sql_runtime.explain(sql))
+    except Exception as e:  # noqa: BLE001 - the runtime protocol names no error type
+        return PlanAttempt(sql, "runtime", [f"SQL runtime error: {e}"])
+
+
 def _output_columns(sql: str, dialect: str) -> list[str]:
     """One entry per output column, in order: the alias, else a bare column's
     name, else the expression's SQL text. A set operation's are its first branch's."""
@@ -223,7 +245,7 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
     if refused is None:
         return ""
     listed = "\n".join(f"- {e}" for e in refused.errors)
-    if refused.step == "one_row":
+    if refused.step == "join":
         # The hint is conditional, so it must not read as an order to change the statement.
         return f"\n\nPrevious SQL:\n{refused.sql}\n\nCheck it before it runs:\n{listed}"
     return (

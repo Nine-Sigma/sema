@@ -129,7 +129,9 @@ def _expand_values(
                 values.extend([
                     {**v, "property": col["property"],
                      "column": col_name,
-                     "table": table_name}
+                     "table": table_name,
+                     "schema": r.get("schema_name", ""),
+                     "catalog": r.get("catalog", "")}
                     for v in vs_results
                 ])
             except Exception:
@@ -215,18 +217,13 @@ def _property_vocabulary(
 def _property_owners(
     engine: RetrievalEngine, hit: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """The owning entity's tables. A property whose definition states a word of
-    the question brings its table at the property's own confidence; any other
-    property hit's table keeps the expansion confidence, below the semantic
-    threshold, so it does not enter alone."""
+    """The owning entity's tables. A property whose definition, its own or its column's on
+    that table, states a word of the question brings the table at the property's own
+    confidence; any other property hit's table keeps the expansion confidence, below the
+    semantic threshold, so it does not enter alone."""
     entity_name = hit.get("entity_name", "")
     if not entity_name:
         return []
-    confidence = (
-        hit.get("confidence", 0.5)
-        if hit.get("definition_states_question")
-        else _PROPERTY_OWNER_CONFIDENCE
-    )
     return [
         {
             "type": "entity",
@@ -235,7 +232,10 @@ def _property_owners(
             "schema": r.get("schema_name", ""),
             "catalog": r.get("catalog", ""),
             "description": None,
-            "confidence": confidence,
+            "confidence": (
+                hit.get("confidence", 0.5)
+                if _defines_question(hit, r) else _PROPERTY_OWNER_CONFIDENCE
+            ),
             "source": "retrieval_property_expansion",
             "columns": r.get("columns", []),
             "status": hit.get("status", "auto"),
@@ -249,16 +249,21 @@ def _property_owners(
 def mark_properties_defining_question(
     question: str, seeds: list[dict[str, Any]],
 ) -> None:
-    """Flag each property seed whose definition states a word of the question.
-    An index returns its nearest nodes for any question, so neither a hit's
-    rank nor its score level says the question asks for it; the text does."""
+    """Give each property seed the question's words, read against its definitions where its
+    column is known. An index returns its nearest nodes for any question, so neither a
+    hit's rank nor its score level says the question asks for it; the text does."""
     words = tokenize_query(question)
     for seed in seeds:
-        definition = seed.get("description") or ""
-        if seed.get("node_type") == "property" and any(
-            states_name(definition, word) for word in words
-        ):
-            seed["definition_states_question"] = True
+        if seed.get("node_type") == "property":
+            seed["question_words"] = words
+
+
+def _defines_question(hit: dict[str, Any], row: dict[str, Any]) -> bool:
+    definitions = [hit.get("description") or "", *(
+        col.get("definition") or "" for col in row.get("columns", [])
+        if col.get("property") == hit.get("name")
+    )]
+    return any(states_name(d, w) for d in definitions for w in hit.get("question_words", []))
 
 
 def _physical_column(

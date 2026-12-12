@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from sema.consumers.nl2sql.column_note_utils import fact_notes
+from sema.consumers.nl2sql.current_relations import current_relations
 from sema.models.context import (
     JoinPredicate,
     LabelSource,
@@ -49,6 +50,7 @@ def _add_tables_and_columns(
     annotate: bool = True,
     define: bool = False,
     facts: bool = False,
+    types: bool = False,
 ) -> None:
     parts.append("\nAVAILABLE TABLES AND COLUMNS:")
     prop_map = _build_property_map(sco)
@@ -57,12 +59,12 @@ def _add_tables_and_columns(
         cols = asset.columns
         if max_cols is not None and len(cols) > max_cols:
             cols = cols[:max_cols]
-            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts, types)
             parts.append(
                 f"  {fqn}: {', '.join(annotated)} [truncated]"
             )
         else:
-            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts)
+            annotated = _annotate_columns(cols, fqn, prop_map, annotate, define, facts, types)
             parts.append(f"  {fqn}: {', '.join(annotated)}")
     _add_column_choice(parts, sco)
 
@@ -116,24 +118,28 @@ def _annotate_columns(
     semantic: bool = True,
     define: bool = False,
     facts: bool = False,
+    types: bool = False,
 ) -> list[str]:
     """Annotate columns with semantic type where available, with each label source, with the
-    facts counted on the data when `facts` is set, and with the column's stated definition
-    when `define` is set."""
+    stored type when `types` is set, with the facts counted on the data when `facts` is set,
+    and with the column's stated definition when `define` is set."""
     result: list[str] = []
     for col in columns:
         prop = prop_map.get((fqn, col))
-        notes = _column_notes(prop, semantic, define, facts) if prop else []
+        notes = _column_notes(prop, semantic, define, facts, types) if prop else []
         result.append(f"{col} ({'; '.join(notes)})" if notes else col)
     return result
 
 
 def _column_notes(
     prop: ResolvedProperty, semantic: bool, define: bool = False, facts: bool = False,
+    types: bool = False,
 ) -> list[str]:
     typed = semantic and prop.semantic_type != "free_text"
     stated = prop.description if define else None
-    return [*([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
+    declared = prop.data_type if types else None
+    return [*([f"type: {declared}"] if declared else []),
+            *([prop.semantic_type] if typed else []), *map(_label_note, prop.labels),
             *(fact_notes(prop) if facts else []),
             *([f"definition: {_one_line(stated)}"] if stated else [])]
 
@@ -182,29 +188,35 @@ def _add_keys_and_entities_section(
 
 
 def _key_lines(sco: SemanticContextObject) -> Iterator[str]:
+    """A share of a root that has a current relation states no row pick: the relation is it."""
+    compiled = {r.root for r in current_relations(sco) if r.is_root}
     for asset in sco.physical_assets:
         fqn = f"{asset.catalog}.{asset.schema}.{asset.table}"
         if asset.key_columns:
             yield f"{fqn}: one row per {', '.join(asset.key_columns)}"
         for shared in asset.shared_entities:
+            picks = shared.owner_table not in compiled
             clauses = [f"rows belong to {shared.entity} of {shared.owner_table} "
                        f"through {', '.join(shared.key_columns)}",
-                       *_ordering_clauses(shared.entity, shared.identity)]
+                       *_ordering_clauses(shared.entity, shared.identity if picks else None)]
             yield f"{fqn}: {'; '.join(clauses)}"
 
 
 def _entity_lines(sco: SemanticContextObject) -> Iterator[str]:
+    """A root that has a current relation states no row pick: the relation is it."""
+    compiled = {r.root for r in current_relations(sco) if r.is_root}
     for entity in sco.entities:
         if entity.identity is not None:
-            yield f"{entity.physical_table}: {_entity_sentence(entity, entity.identity)}"
+            picks = entity.physical_table not in compiled
+            yield f"{entity.physical_table}: {_entity_sentence(entity, entity.identity, picks)}"
 
 
-def _entity_sentence(entity: ResolvedEntity, identity: EntityIdentity) -> str:
+def _entity_sentence(entity: ResolvedEntity, identity: EntityIdentity, picks: bool) -> str:
     name, key = entity.name, ", ".join(entity.key_columns or identity.key_columns)
     clauses = [f"several rows can hold one {name}", f"one {name} per distinct {key}"]
     if entity.null_key_rows:
         clauses.append(f"{entity.null_key_rows} rows have a NULL in {key}")
-    return "; ".join([*clauses, *_ordering_clauses(name, identity)])
+    return "; ".join([*clauses, *_ordering_clauses(name, identity if picks else None)])
 
 
 def _ordering_clauses(name: str, identity: EntityIdentity | None) -> list[str]:
@@ -225,13 +237,13 @@ def _format_value(value: dict[str, str | None]) -> str:
 
 
 def _format_values_line(
-    values: list[dict[str, str | None]], max_values: int | None,
+    values: list[dict[str, str | None]], max_values: int | None, truncated: bool = False,
 ) -> str:
-    truncated = max_values is not None and len(values) > max_values
-    if truncated:
+    cut = max_values is not None and len(values) > max_values
+    if cut:
         values = values[:max_values]
     values_str = ", ".join(_format_value(v) for v in values)
-    suffix = " [truncated]" if truncated else ""
+    suffix = " [truncated]" if truncated or cut else ""
     return f"[{values_str}]{suffix}"
 
 
@@ -253,7 +265,7 @@ def _add_governed_values_section(
             "\nGOVERNED FILTER VALUES (use these exact values):"
         )
         for gv in authoritative:
-            line = _format_values_line(gv.values, max_values)
+            line = _format_values_line(gv.values, max_values, gv.truncated)
             parts.append(f"  {gv.table}.{gv.column}: {line}")
     _add_ambiguous_values_section(parts, sco, max_values)
 
@@ -272,7 +284,7 @@ def _add_ambiguous_values_section(
         "intent):"
     )
     for gv in ambiguous:
-        line = _format_values_line(gv.values, max_values)
+        line = _format_values_line(gv.values, max_values, gv.truncated)
         vocab = (
             f" (vocabulary: {gv.vocabulary})" if gv.vocabulary else ""
         )
@@ -329,12 +341,12 @@ def _add_result_shape(
 
 
 def _add_dialect_notes(
-    parts: list[str], dialect: str,
+    parts: list[str], dialect: str, exception: str = "",
 ) -> None:
     if dialect == "databricks":
         parts.append("\nDIALECT NOTES (Databricks SQL):")
         parts.append(
-            "- Use fully qualified names: catalog.schema.table"
+            "- Use fully qualified names: catalog.schema.table" + exception
         )
         parts.append(
             "- Use backticks for reserved words: `select`, `table`"
@@ -347,7 +359,7 @@ def _add_dialect_notes(
         )
     elif dialect == "duckdb":
         parts.append("\nDIALECT NOTES (DuckDB SQL):")
-        parts.append("- Use the table names as listed: catalog.schema.table")
+        parts.append("- Use the table names as listed: catalog.schema.table" + exception)
         parts.append(
             "- Use double quotes for an identifier that is a reserved word "
             "or holds a character other than letters, digits or underscores"
@@ -364,7 +376,7 @@ def _add_dialect_notes(
 
 
 def _add_rules_and_question(
-    parts: list[str], question: str,
+    parts: list[str], question: str, exception: str = "",
 ) -> None:
     parts.append("\nRULES:")
     parts.append(
@@ -379,7 +391,7 @@ def _add_rules_and_question(
         "- Column names are exact — copy them precisely as shown"
     )
     parts.append(
-        "- Use fully qualified table names (catalog.schema.table)"
+        "- Use fully qualified table names (catalog.schema.table)" + exception
     )
     parts.append(f"\nQuestion: {question}")
     parts.append(

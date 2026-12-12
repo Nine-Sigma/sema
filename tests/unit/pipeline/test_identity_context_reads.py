@@ -69,7 +69,8 @@ def test_a_verified_label_reaches_its_column_line_with_its_join() -> None:
 
     line = table_line(lines, "hull_rev")
 
-    assert "rig_type (label: rig_kind.rig_title on rig_kind.rig_code = hull_rev.rig_type)" in line
+    assert ("rig_type (type: string; label: rig_kind.rig_title on rig_kind.rig_code = "
+            "hull_rev.rig_type)" in line)
 
 
 def test_an_unverified_label_renders_nothing() -> None:
@@ -137,7 +138,7 @@ def test_shared_entities_of_one_name_render_the_same_whatever_order() -> None:
 
     def body(order: list[dict[str, Any]]) -> list[str]:
         cargo = mapping_row("hull_cargo", shared_entities=order)
-        return section_lines(lines_for(mapping_row("hull_rev"), cargo))
+        return section_lines(lines_for(mapping_row("hull_rev"), cargo, mapping_row("hull_survey")))
 
     def line(entity: str, owner: str) -> str:
         return f"{fqn('hull_cargo')}: rows belong to {entity} of {fqn(owner)} through hull_no"

@@ -114,8 +114,7 @@ EXPECTED_SECTION = [
     f"{fqn('hull_rev')}: one row per hull_no, rev_no",
     f"{fqn('hull_survey')}: one row per survey_no",
     f"{fqn('hull_survey')}: rows belong to Hull of {fqn('hull_rev')} through hull_no",
-    f"{fqn('hull_rev')}: several rows can hold one Hull; one Hull per distinct hull_no; "
-    "each Hull has exactly one row per rev_no, so the greatest rev_no picks one row of each",
+    f"{fqn('hull_rev')}: several rows can hold one Hull; one Hull per distinct hull_no",
     f"{fqn('crane_rev')}: several rows can hold one Crane; one Crane per distinct crane_no; "
     "2 rows have a NULL in crane_no; each Crane has exactly one row per rev_no, so the "
     "greatest rev_no picks one row of each",
@@ -324,7 +323,7 @@ def test_an_owner_false_edge_brings_no_table_and_an_l2_edge_still_maps() -> None
 
 
 def test_the_graph_read_forms_reach_the_section() -> None:
-    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, null_key_rows=2))
     graph = MappingGraph({"Hull": hull_rows(), "Crane": [crane]}, ["Hull", "Crane"])
 
     body = section_lines(context(graph, QUESTION))
@@ -336,20 +335,31 @@ def test_the_graph_read_forms_reach_the_section() -> None:
 @pytest.mark.parametrize("grade", ["open", "rejected"])
 def test_an_open_or_rejected_fact_renders_nothing(grade: str) -> None:
     hull = hull_rows(table_key_verification=grade)[0] | owner_edge(HULL_IDENTITY, grade)
-    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, null_key_rows=2))
     graph = MappingGraph({"Hull": [hull], "Crane": [crane]}, ["Hull", "Crane"])
 
     body = section_lines(context(graph, QUESTION))
 
     assert not [line for line in body if line.startswith(f"{fqn('hull_rev')}:")]
-    assert EXPECTED_SECTION[4] in body, "a supported fact beside it still renders"
+    assert EXPECTED_SECTION[4] in body, "a proven fact beside it still renders"
+
+
+def test_a_supported_identity_renders_nothing() -> None:
+    crane = mapping_row("crane_rev", **owner_edge(CRANE_IDENTITY, "supported", null_key_rows=2))
+
+    body = section_lines(context(MappingGraph({"Crane": [crane]}, ["Crane"]), QUESTION))
+
+    assert not [line for line in body if line.startswith(f"{fqn('crane_rev')}:")]
 
 
 BASE_GRAPH_RENDER = [
     "\nAVAILABLE TABLES AND COLUMNS:",
-    "  fixident.yard.crane_rev: crane_no, crane_rev_id, lift_tons, rev_no",
-    "  fixident.yard.hull_cargo: cargo_no, cargo_tons, hatch_kind, hull_no",
-    "  fixident.yard.hull_rev: hull_no, keel_class, paint_band, rev_no, rig_type",
+    "  fixident.yard.crane_rev: crane_no (type: string), crane_rev_id (type: string), "
+    "lift_tons (type: string), rev_no (type: string)",
+    "  fixident.yard.hull_cargo: cargo_no (type: string), cargo_tons (type: string), "
+    "hatch_kind (type: string), hull_no (type: string)",
+    "  fixident.yard.hull_rev: hull_no (type: string), keel_class (type: string), "
+    "paint_band (type: string), rev_no (type: string), rig_type (type: string)",
     "\nDIALECT NOTES (DuckDB SQL):",
     "- Use the table names as listed: catalog.schema.table",
     "- Use double quotes for an identifier that is a reserved word or holds a character other "
