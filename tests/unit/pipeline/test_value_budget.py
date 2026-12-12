@@ -77,6 +77,58 @@ def test_term_codes_and_anchor_members_come_first_in_a_cut_list() -> None:
     assert LONG[-4] not in codes(cut)  # another column's anchor orders nothing here
 
 
+def anchor(code: str, members: tuple[str, ...], column: str = "kind_code") -> HierarchyAnchor:
+    return HierarchyAnchor(code=code, label=f"group {code}", table="crate", column=column,
+                           member_count=len(members) + 5, member_codes=list(members))  # fmt: skip
+
+
+def fitted_anchors(sco: SemanticContextObject, budget: int | None) -> list[HierarchyAnchor]:
+    from sema.pipeline.value_budget import fit_values
+
+    return fit_values(sco, budget).hierarchy_anchors
+
+
+def test_a_budget_under_the_anchor_lists_trims_member_codes_and_keeps_the_count() -> None:
+    whole = anchor("KX", LONG)
+    sco = SemanticContextObject(hierarchy_anchors=[whole])
+
+    (cut,) = fitted_anchors(sco, 60)
+
+    assert cut.truncated and cut.member_count == whole.member_count
+    assert cut.member_codes == list(LONG[: len(cut.member_codes)]) and cut.member_codes
+    assert sum(map(len, cut.member_codes)) <= 60
+    assert fitted_anchors(sco, None) == [whole] and not whole.truncated
+    assert fitted_anchors(sco, 100_000) == [whole]
+
+
+def test_value_lists_and_anchors_share_the_budget_shortest_first() -> None:
+    short_anchor = anchor("KS", ("A", "B"))
+    with_anchor = SemanticContextObject(governed_values=[column("kind_code", LONG)],
+                                        hierarchy_anchors=[short_anchor])  # fmt: skip
+    alone = fitted(SemanticContextObject(governed_values=[column("kind_code", LONG)]), 200)
+    short_value = column("grade_code", ("A", "B", "C"))
+    with_value = SemanticContextObject(governed_values=[short_value],
+                                       hierarchy_anchors=[anchor("KL", LONG)])  # fmt: skip
+
+    assert fitted_anchors(with_anchor, 400) == [short_anchor]
+    assert len(codes(fitted(with_anchor, 400)["kind_code"])) > len(codes(alone["kind_code"]))
+    assert fitted(with_value, 120)["grade_code"] == short_value
+    (cut,) = fitted_anchors(with_value, 120)
+    assert cut.truncated and 0 < len(cut.member_codes) < len(LONG)
+
+
+def test_a_cut_value_list_ranks_by_the_anchors_untrimmed_members() -> None:
+    members = (*(f"Z{i:03d}XY" for i in range(30)), *LONG[-40:])
+    sco = SemanticContextObject(governed_values=[column("kind_code", LONG)],
+                                hierarchy_anchors=[anchor("KX", members)])  # fmt: skip
+
+    cut_values, (cut_anchor,) = fitted(sco, 400)["kind_code"], fitted_anchors(sco, 400)
+
+    assert cut_anchor.truncated and not set(cut_anchor.member_codes) & set(LONG)
+    assert cut_values.truncated and codes(cut_values)
+    assert codes(cut_values) == list(LONG[-40:][: len(codes(cut_values))])
+
+
 @pytest.mark.parametrize("sco", [
     SemanticContextObject(governed_values=[column("kind_code", LONG)]),
     SemanticContextObject(),

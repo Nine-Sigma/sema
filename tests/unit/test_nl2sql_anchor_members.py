@@ -58,6 +58,16 @@ def test_an_over_budget_prompt_drops_the_anchors_with_the_definitions_first() ->
     assert "[truncated]" not in cut
 
 
+def test_a_trimmed_anchor_says_how_many_of_its_members_it_shows() -> None:
+    sco = _sco(defined=True, anchored=True)
+    sco.hierarchy_anchors = [sco.hierarchy_anchors[0].model_copy(update={
+        "member_codes": ["SAIL-A", "SAIL-B"], "truncated": True})]  # fmt: skip
+
+    text = "\n".join(render_sections(sco, "duckdb"))
+
+    assert "hull_rev.rig_type: SAIL (sail rig), 2 of 7 members: SAIL-A, SAIL-B" in text
+
+
 def test_an_sco_with_no_anchor_renders_the_text_it_renders_today() -> None:
     anchored = render_sections(_sco(defined=True, anchored=True), "duckdb")
     bare = render_sections(_sco(defined=True, anchored=False), "duckdb")

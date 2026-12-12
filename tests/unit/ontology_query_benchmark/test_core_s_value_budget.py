@@ -18,7 +18,8 @@ from sema.connectors.duckdb import DuckDBConnector
 from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
 from sema.pipeline.context import prune_to_sco
 from showcase.ontology_query_benchmark.core_generation import _prompt_budget
-from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider
+from sema.models.context import HierarchyAnchor, SemanticContextObject
+from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider, fitted
 from showcase.ontology_query_benchmark.sealed_set_utils import DialectFrame
 from tests.unit.pipeline.test_sco_closure import Graph, Table
 
@@ -85,6 +86,23 @@ def test_a_provider_built_with_no_budget_prunes_nothing() -> None:
     assert text == "\n".join(render_sections(expected, DuckDBConnector.sql_dialect or ""))
     assert made.last_sco is not None
     assert not any(getattr(g, "truncated", False) for g in made.last_sco.governed_values)
+
+
+def test_an_anchor_member_list_over_the_budget_is_trimmed_until_the_text_fits() -> None:
+    members = [f"M{i:04d}" for i in range(2000)]
+    sco = SemanticContextObject(hierarchy_anchors=[HierarchyAnchor(
+        code="KX", label="kind group", table="crate", column="kind_code",
+        member_count=len(members), member_codes=members)])  # fmt: skip
+    dialect = DuckDBConnector.sql_dialect or ""
+    budget = estimate("\n".join(render_sections(sco, dialect))) // 2
+
+    (cut,) = fitted(sco, QUESTION, budget, estimate).hierarchy_anchors
+
+    text = "\n".join(render_sections(sco.model_copy(update={"hierarchy_anchors": [cut]}),
+                                     dialect))  # fmt: skip
+    assert estimate(text) <= budget
+    assert cut.truncated and cut.member_count == len(members) and cut.member_codes
+    assert f"{len(cut.member_codes)} of {len(members)} members" in text
 
 
 @dataclasses.dataclass(frozen=True)
