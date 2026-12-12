@@ -71,7 +71,7 @@ def test_term_codes_and_anchor_members_come_first_in_a_cut_list() -> None:
     sco = SemanticContextObject(governed_values=[column("kind_code", LONG, term_codes=[term])],
                                 hierarchy_anchors=[anchor, decoy])  # fmt: skip
 
-    cut = fitted(sco, 60)["kind_code"]
+    cut = fitted(sco, 60 + line_chars(anchor) + line_chars(decoy))["kind_code"]
 
     assert cut.truncated and codes(cut)[:3] == [term, *members]
     assert LONG[-4] not in codes(cut)  # another column's anchor orders nothing here
