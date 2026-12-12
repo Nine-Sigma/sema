@@ -118,7 +118,7 @@ def test_value_lists_and_anchors_share_the_budget_shortest_first() -> None:
 
 
 def test_a_cut_value_list_ranks_by_the_anchors_untrimmed_members() -> None:
-    members = (*(f"Z{i:03d}XY" for i in range(30)), *LONG[-40:])
+    members = (*(f"Z{i:03d}XYZ" for i in range(30)), *LONG[-40:])
     sco = SemanticContextObject(governed_values=[column("kind_code", LONG)],
                                 hierarchy_anchors=[anchor("KX", members)])  # fmt: skip
 

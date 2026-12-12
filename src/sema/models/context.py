@@ -137,6 +137,7 @@ class HierarchyAnchor(BaseModel):
     schema_name: str = ""
     member_count: int
     member_codes: list[str] = Field(default_factory=list)
+    truncated: bool = Field(default=False, exclude_if=lambda truncated: not truncated)
     score: float = 0.0
 
 

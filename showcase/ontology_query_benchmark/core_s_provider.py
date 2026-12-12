@@ -25,7 +25,7 @@ from sema.models.context import (
 from sema.models.target.identity import EntityIdentity
 from sema.pipeline.context import prune_to_sco
 from sema.pipeline.retrieval import RetrievalEngine
-from sema.pipeline.value_budget import fit_values, value_chars
+from sema.pipeline.value_budget import budget_chars, fit_values
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ def fitted(sco: SemanticContextObject, question: str, budget_tokens: int,
     bound, which the framed text's own characters per token set."""
     if _overshoot(sco, question, budget_tokens, estimate_tokens, frame, dialect) <= 0:
         return sco
-    total = sum(value_chars(g.values) for g in sco.governed_values)
+    total = budget_chars(sco)
     first_over = bisect_left(range(total + 1), True, key=lambda chars: _overshoot(
         fit_values(sco, chars), question, budget_tokens, estimate_tokens, frame, dialect) > 0)
     return fit_values(sco, max(first_over - 1, 0))

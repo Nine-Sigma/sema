@@ -16,10 +16,13 @@ import pytest
 
 from sema.connectors.duckdb import DuckDBConnector
 from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
+from sema.models.context import HierarchyAnchor, SemanticContextObject
 from sema.pipeline.context import prune_to_sco
 from showcase.ontology_query_benchmark.core_generation import _prompt_budget
-from sema.models.context import HierarchyAnchor, SemanticContextObject
-from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider, fitted
+from showcase.ontology_query_benchmark.core_s_provider import (
+    CoreSContextProvider,
+    fitted,
+)
 from showcase.ontology_query_benchmark.sealed_set_utils import DialectFrame
 from tests.unit.pipeline.test_sco_closure import Graph, Table
 
