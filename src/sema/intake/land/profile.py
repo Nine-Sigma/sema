@@ -187,9 +187,15 @@ class ProfileTools:
             self.provider.relation_sql(ref),
             self.provider.quote(ref, id_col),
             self.provider.quote(ref, parent_col),
+            self._hierarchy_depth_bound(),
         )
-        cycles, roots, depth = (int(value) for value in self._run(ref, statement)[0])
-        return HierarchyCheck(cycle_count=cycles, root_count=roots, max_depth=depth)
+        cycles, roots, depth, reached = self._run(ref, statement)[0]
+        return HierarchyCheck(
+            cycle_count=int(cycles),
+            root_count=int(roots),
+            max_depth=int(depth),
+            bound_reached=bool(int(reached)),
+        )
 
     def count_distinct(
         self, ref: RelationRef, columns: Sequence[str], *, where: str | None = None
@@ -344,6 +350,10 @@ class ProfileTools:
                 " was given"
             )
         return self.land
+
+    @staticmethod
+    def _hierarchy_depth_bound() -> int:
+        return 32
 
     def _run(
         self,

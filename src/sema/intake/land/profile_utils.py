@@ -75,6 +75,7 @@ class HierarchyCheck:
     cycle_count: int
     root_count: int
     max_depth: int
+    bound_reached: bool
 
 
 @dataclass(frozen=True)
@@ -244,27 +245,42 @@ def overlap_sql(relation_sql: str, typed_groups: Sequence[Sequence[str]]) -> str
     return f"WITH {', '.join([scan, *ranges])} {pairs}"
 
 
-def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str) -> str:
-    """Cyclic nodes are their own ancestor; depth is walked over the acyclic part only.
+def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str, bound: int) -> str:
+    """Cycles, roots, depth, and whether the ancestry closure still grows at ``bound`` steps.
 
-    Both recursions use UNION, so each stops once it adds no new row.
+    Cyclic nodes are their own ancestor; depth is walked over the acyclic part only. No level
+    recurses: level k holds what k steps reach, each step also joins every node to itself, so
+    a level reads only the one before it and keeps distinct rows, never one row per path.
     """
+    closure = ["c1 AS (SELECT child AS node, parent AS ancestor FROM links)"] + [
+        f"c{k} AS (SELECT DISTINCT c.node, s.parent AS ancestor FROM c{k - 1} c"
+        " JOIN steps s ON s.child = c.ancestor)"
+        for k in range(2, bound + 1)
+    ]
+    walk = ["w0 AS (SELECT node, 0 AS depth FROM roots)"] + [
+        f"w{k} AS (SELECT DISTINCT s.child AS node, w.depth + s.rise AS depth FROM w{k - 1} w"
+        " JOIN walk_steps s ON s.parent = w.node)"
+        for k in range(1, bound + 1)
+    ]
     return (
-        "WITH RECURSIVE edges AS ("
+        "WITH edges AS ("
         f"SELECT DISTINCT CAST({id_col} AS {TEXT_TYPE}) AS child,"
         f" CAST({parent_col} AS {TEXT_TYPE}) AS parent"
         f" FROM {relation_sql} WHERE {id_col} IS NOT NULL),"
         " links AS (SELECT child, parent FROM edges WHERE parent IS NOT NULL),"
         " nodes AS (SELECT child AS node FROM edges UNION SELECT parent FROM links),"
-        " ancestry(node, ancestor) AS (SELECT child, parent FROM links UNION"
-        " SELECT a.node, l.parent FROM ancestry a JOIN links l ON l.child = a.ancestor),"
-        " cyclic AS (SELECT DISTINCT node FROM ancestry WHERE node = ancestor),"
+        " steps AS (SELECT child, parent FROM links UNION ALL SELECT node, node FROM nodes),"
+        f" {', '.join(closure)},"
+        f" cyclic AS (SELECT node FROM c{bound} WHERE node = ancestor),"
         " roots AS (SELECT node FROM nodes WHERE node NOT IN (SELECT child FROM links)),"
-        " walk(node, depth) AS (SELECT node, 0 FROM roots UNION"
-        " SELECT l.child, w.depth + 1 FROM walk w JOIN links l ON l.parent = w.node"
-        " WHERE l.child NOT IN (SELECT node FROM cyclic))"
+        " walk_steps AS (SELECT parent, child, 1 AS rise FROM links"
+        " WHERE child NOT IN (SELECT node FROM cyclic)"
+        " UNION ALL SELECT node, node, 0 FROM nodes),"
+        f" {', '.join(walk)}"
         " SELECT (SELECT COUNT(*) FROM cyclic), (SELECT COUNT(*) FROM roots),"
-        " (SELECT COALESCE(MAX(depth), 0) FROM walk)"
+        f" (SELECT COALESCE(MAX(depth), 0) FROM w{bound}),"
+        f" CASE WHEN (SELECT COUNT(*) FROM c{bound}) > (SELECT COUNT(*) FROM c{bound - 1})"
+        " THEN 1 ELSE 0 END"
     )
 
 
@@ -320,12 +336,12 @@ def paths_sql(relation_sql: str, column: str, separator: str) -> str:
         "WITH RECURSIVE codes AS (SELECT DISTINCT"
         f" CAST({column} AS {TEXT_TYPE}) AS code FROM {relation_sql} WHERE {column} IS NOT NULL),"
         f" prefixes(path) AS (SELECT {parent('code')} FROM codes WHERE INSTR(code, {sep}) > 0"
-        f" UNION SELECT {parent('path')} FROM prefixes WHERE INSTR(path, {sep}) > 0)"
+        f" UNION ALL SELECT {parent('path')} FROM prefixes WHERE INSTR(path, {sep}) > 0)"
         " SELECT (SELECT COUNT(*) FROM codes),"
         f" (SELECT COUNT(*) FROM codes WHERE INSTR(code, {sep}) > 0),"
         f" (SELECT COUNT(*) FROM codes WHERE SUBSTR(code, 1, 1) = {sep}"
         f" OR SUBSTR(code, LENGTH(code), 1) = {sep} OR INSTR(code, {doubled}) > 0),"
-        " (SELECT COUNT(*) FROM prefixes WHERE path NOT IN (SELECT code FROM codes)),"
+        " (SELECT COUNT(DISTINCT path) FROM prefixes WHERE path NOT IN (SELECT code FROM codes)),"
         f" (SELECT COUNT(*) FROM codes WHERE {spaced})"
     )
 
