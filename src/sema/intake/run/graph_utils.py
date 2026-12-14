@@ -7,10 +7,11 @@ and the nodes entered and artifacts written. Routing reads the state, never the 
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, TypedDict, cast, get_args
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, SerializeAsAny
 
@@ -19,6 +20,7 @@ from sema.intake.report.enrichment import Enrichment
 from sema.intake.run.graph_stages import (
     DECIDE,
     DRY_RUN,
+    FAILED,
     LAND,
     PROPOSE,
     RESOLVE_ROLES,
@@ -37,9 +39,13 @@ from sema.intake.report.report import DryRunReport
 from sema.intake.structure.structure import BindingSource
 from sema.intake.verify.base import Ambiguity, Verdict
 
+if TYPE_CHECKING:
+    from sema.intake.run.graph_nodes import Nodes
+
 MAX_ATTEMPTS = 3
 PASS, FAIL, ESCALATE = "pass", "fail", "escalate"
 REVIEW, VALUE_ASK, IMPORT = "review", "value_ask", "import"
+RUNNING = "running"
 ENRICH = "enrich"
 END_ROUTE = "end"
 APPROVE, REJECT = "approve", "reject"
@@ -323,3 +329,22 @@ def dry_run_payload(ran: tuple[Verdict, DryRunReport] | None) -> dict[str, Any] 
         return None
     verdict, report = ran
     return {"verdict": verdict.model_dump(mode="json"), "report": report.model_dump(mode="json")}
+
+
+def records_failure(
+    body: Callable[[Nodes, IngestState], dict[str, Any]],
+) -> Callable[[Nodes, IngestState], dict[str, Any]]:
+    """A stage that raises leaves its registry row failed; the error still propagates."""
+
+    @functools.wraps(body)
+    def guarded(nodes: Nodes, state: IngestState) -> dict[str, Any]:
+        try:
+            return body(nodes, state)
+        except Exception:
+            registry = nodes.session.stages(state).registry
+            row = registry.get(state["run_id"])
+            if row.status == RUNNING:
+                registry.advance(state["run_id"], row.stage, FAILED)
+            raise
+
+    return guarded

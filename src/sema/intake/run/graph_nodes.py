@@ -38,6 +38,7 @@ from sema.intake.run.graph_utils import (
     PASS,
     REJECT,
     REVIEW,
+    RUNNING,
     VALUE_ASK,
     AmbiguityList,
     DecisionsArtifact,
@@ -49,6 +50,7 @@ from sema.intake.run.graph_utils import (
     inputs_of,
     model_bound,
     proposal_summary,
+    records_failure,
     reviewed_of,
     route_value_ask,
     unapproved,
@@ -66,7 +68,7 @@ from sema.log import logger
 from sema.models.config import IntakeModelConfig
 
 NODE_KIND, VERDICT_KIND, RESUME_KIND = "node", "verdict", "resume"
-RUNNING, WAITING, APPROVED, REJECTED = "running", "waiting_review", "approved", "rejected"
+WAITING, APPROVED, REJECTED = "waiting_review", "approved", "rejected"
 IMPORT_DIR, MANIFEST_FILE, EVIDENCE_FILE = "import", "manifest.yaml", "authored_evidence.json"
 SPEC_ARTIFACT, STRUCTURE_ARTIFACT, METRICS_ARTIFACT = "spec", "structure", "run_metrics"
 DECISIONS_ARTIFACT, AMBIGUITY_SUFFIX = "decisions", "_ambiguities"
@@ -109,21 +111,25 @@ class Session:
             self._stages.close()
 
 
+
 class Nodes:
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    @records_failure
     def land(self, state: IngestState) -> Update:
         stages, update = self._enter(state, LAND)
         land, tools = stages.land(), stages.tools(LAND)
         verdict = verify_land(land, tools, provider=stages.provider_name)
         return update | self._verdict(state, LAND, LAND, verdict)
 
+    @records_failure
     def structure(self, state: IngestState) -> Update:
         stages, update = self._enter(state, STRUCTURE)
         _write(stages, update, STRUCTURE_ARTIFACT, stages.structure())
         return update
 
+    @records_failure
     def resolve_structure(self, state: IngestState) -> Update:
         stages, update = self._enter(state, RESOLVE_STRUCTURE)
         resolved = stages.resolved()
@@ -134,6 +140,7 @@ class Nodes:
         )
         return update | self._verdict(state, RESOLVE_STRUCTURE, STRUCTURE, verdict)
 
+    @records_failure
     def propose_layouts(self, state: IngestState) -> Update:
         stages, update = self._enter(state, PROPOSE)
         approvals = approvals_of(state)
@@ -147,12 +154,14 @@ class Nodes:
         )
         return update | {"asking": None} | self._verdict(state, PROPOSE, STRUCTURE, verdict)
 
+    @records_failure
     def roles(self, state: IngestState) -> Update:
         """Roles asks for the values a policy withheld from its tools before it resolves."""
         stages, update = self._enter(state, ROLES)
         requests = stages.value_requests(ROLES, approvals_of(state))
         return update | (_asking(state, ROLES, requests) or {"asking": None})
 
+    @records_failure
     def resolve_roles(self, state: IngestState) -> Update:
         stages, update = self._enter(state, RESOLVE_ROLES)
         approvals = approvals_of(state)
@@ -165,6 +174,7 @@ class Nodes:
         update["has_spec"] = spec is not None
         return update | self._verdict(state, RESOLVE_ROLES, ROLES, verdict)
 
+    @records_failure
     def enrich(self, state: IngestState) -> Update:
         stages, update = self._enter(state, ENRICH)
         current = stages.current(reviewed_of(state))
@@ -172,6 +182,7 @@ class Nodes:
             update["artifacts"].append(ENRICH)
         return update
 
+    @records_failure
     def dry_run(self, state: IngestState) -> Update:
         stages, update = self._enter(state, DRY_RUN)
         ran = stages.dry_run(reviewed_of(state))
@@ -230,6 +241,7 @@ class Nodes:
         decisions = [*state.get("decisions", []), *answer.get("decisions", [])]
         return update | {"decisions": decisions, "spec_path": edited}
 
+    @records_failure
     def decide(self, state: IngestState) -> Update:
         stages, update = self._enter(state, DECIDE)
         reviewed = reviewed_of(state)
@@ -245,6 +257,7 @@ class Nodes:
         update |= self._decided_verdicts(state, stages, current)
         return update | {"has_spec": current.spec is not None}
 
+    @records_failure
     def import_(self, state: IngestState) -> Update:
         stages, update = self._enter(state, IMPORT)
         current = stages.current(reviewed_of(state))
