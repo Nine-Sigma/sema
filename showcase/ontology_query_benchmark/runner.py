@@ -46,10 +46,11 @@ from showcase.ontology_query_benchmark import scorer
 from showcase.ontology_query_benchmark.routing import require_clean_process
 from showcase.ontology_query_benchmark.runner_live_utils import (
     add_s_args,
+    core_question_loop,
     live_clients,
+    open_core_s_provider,
     open_s_provider,
 )
-from showcase.ontology_query_benchmark.sema_context import SContextProvider
 from showcase.ontology_query_benchmark.profile import Knobs, Limits, load_profile
 from showcase.ontology_query_benchmark.runner_utils import Meter, Prices
 
@@ -313,6 +314,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     ru.add_knob_args(parser)
     ru.add_limit_args(parser)
     add_s_args(parser)
+    parser.add_argument("--s-core", action="store_true",
+                        help="arm S on main's query path; needs only --neo4j-uri")  # fmt: skip
     return parser.parse_args(argv)
 
 
@@ -334,10 +337,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(f"{len(slots)} slots written to {args.run_dir / 'slots.jsonl'}; no calls made")
         return 0
-    s_open: AbstractContextManager[SContextProvider | None] = (
-        open_s_provider(args, profile, limits) if "S" in args.arms else nullcontext()
+    s_core = args.s_core and "S" in args.arms
+    s_open: AbstractContextManager[Any] = (
+        open_s_provider(args, profile, limits) if "S" in args.arms and not s_core
+        else nullcontext()
     )
     harness = ru.load_harness(args.frozen, layout)
+    if s_core:
+        s_open = open_core_s_provider(args, profile, harness, knobs)
     require_clean_process(os.environ, sys.modules, profile.routing)
     questions = {q.id: q for q in ru.public_questions(harness, args.frozen, layout, tuple(ids))}
     contracts = scorer.load_contracts(ru.question_paths(args.frozen, layout),
@@ -351,7 +358,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("source versions are read through arm A or S; include one in --arms")
         summary = run(slots, questions, runtimes, model, contracts, harness, settings,
                       args.run_dir / "receipts.jsonl", pins=profile.source_versions,
-                      read_version=ru.version_reader(sql, profile.sources))
+                      read_version=ru.version_reader(sql, profile.sources),
+                      run_question=core_question_loop(harness, provider) if s_core else None)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

@@ -12,23 +12,28 @@ import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from sema.cli_factories_utils import OPENROUTER_BASE_URL
 from sema.connectors.base import Connector, RowCapExceeded, StatementTimeout
-from showcase.ontology_query_benchmark.profile import Limits, ModelRoute, Profile
+from showcase.ontology_query_benchmark.profile import Knobs, Limits, ModelRoute, Profile
 from showcase.ontology_query_benchmark.routing import (
     RoutingError,
     require_chat_endpoint,
     require_host,
     require_timbr_mcp_url,
 )
-from showcase.ontology_query_benchmark.runner_utils import guard_mcp_tools, read_env_keys
+from showcase.ontology_query_benchmark.runner_utils import (
+    _with_knobs,
+    guard_mcp_tools,
+    read_env_keys,
+)
 from showcase.ontology_query_benchmark.sealed_set_utils import normalize
+from showcase.ontology_query_benchmark.sema_bindings import load_sidecar
 from showcase.ontology_query_benchmark.sema_context import SContextProvider
 from showcase.ontology_query_benchmark.sema_trace import open_live_provider
 
@@ -185,6 +190,40 @@ def open_s_provider(
         profile, args.neo4j_uri, args.s_manifest, args.s_projection, args.s_projection_receipt,
         concept_spec=args.s_concept_spec, limits=limits,
     )
+
+
+def open_core_s_provider(args: argparse.Namespace, profile: Profile, harness: SimpleNamespace,
+                         knobs: Knobs) -> AbstractContextManager[Any]:  # fmt: skip
+    """Arm S's provider on main's query path; only the graph is opened, on entry."""
+    if args.neo4j_uri is None:
+        raise ValueError("arm S with --s-core needs --neo4j-uri")
+    return _core_s_provider(args.neo4j_uri, args.frozen, profile, harness, knobs)
+
+
+@contextmanager
+def _core_s_provider(neo4j_uri: str, frozen: Path, profile: Profile, harness: SimpleNamespace,
+                     knobs: Knobs) -> Iterator[Any]:  # fmt: skip
+    """The core provider at arm S's effective budget, in the sidecar's warehouse dialect."""
+    # Imported here: sema's settings models load python-dotenv, which the routing guard refuses.
+    from showcase.ontology_query_benchmark import sema_live
+    from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider
+
+    config = _with_knobs(harness.config.load_bench_config(frozen / profile.harness.config), knobs)
+    dialect = load_sidecar(profile.sema.sidecar, profile.harness.root).sql_dialect
+    workspace = sema_live.pinned_workspace(profile.routing)
+    with sema_live.neo4j_driver(neo4j_uri) as driver:
+        yield CoreSContextProvider(driver, embedder=sema_live.embedder(workspace, profile.routing),
+                                   budget_tokens=config.budget_tokens,
+                                   estimate_tokens=harness.context.estimate_tokens,
+                                   dialect=dialect)  # fmt: skip
+
+
+def core_question_loop(harness: SimpleNamespace,
+                       provider: Any) -> dict[str, Callable[..., dict[str, Any]]]:  # fmt: skip
+    """Arm S's question loop on the product's NL2SQL consumer, in the provider's dialect."""
+    from showcase.ontology_query_benchmark.core_generation import CoreGeneration
+
+    return {"S": CoreGeneration(harness, provider, provider.dialect).run_question}
 
 
 def live_clients(harness: SimpleNamespace, arms: list[str], timbr_env: Path | None,
