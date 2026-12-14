@@ -4,8 +4,9 @@ Builders write DuckDB SQL for every provider. ``RelationProvider(..., dialect=..
 warehouse dialect from ``connector.sql_dialect``; ``quote`` uses ``quote_ident`` for every
 provider; ``query`` transpiles a warehouse statement ``read="duckdb"`` to that dialect, and a
 staging statement runs as written. The transpiled warehouse SQL keeps the parse tree of the
-backtick SQL at ab64e21 (``p3a_frozen_env``), apart from the reviewed differences listed
-there. ``check_hierarchy`` and ``check_paths`` are rewritten by B1 and only parse here.
+backtick SQL at ab64e21 (``p3a_frozen_env``, ``p3a_frozen_more_env``), apart from the
+reviewed differences listed there. ``check_hierarchy`` and ``check_paths`` are rewritten by
+B1 and only parse here.
 """
 
 from __future__ import annotations
@@ -33,12 +34,20 @@ from tests.unit.intake.p3a_env import (
     statements,
     tools_for,
 )
-from tests.unit.intake.p3a_frozen_env import REVIEWED_SQL, STAGING_SQL, WAREHOUSE_SQL
+from tests.unit.intake import p3a_frozen_env as frozen
+from tests.unit.intake.p3a_frozen_more_env import (
+    MORE_REVIEWED_SQL,
+    MORE_STAGING_SQL,
+    MORE_WAREHOUSE_SQL,
+)
 from tests.unit.intake.warehouse_env import CATALOG, SCHEMA, FakeConnector, schema_metadata
 
 pytestmark = pytest.mark.unit
 
 ODD_IDENTIFIERS = ['we"ird', "we`ird", 'mixed`"both']
+WAREHOUSE_SQL = {**frozen.WAREHOUSE_SQL, **MORE_WAREHOUSE_SQL}
+STAGING_SQL = {**frozen.STAGING_SQL, **MORE_STAGING_SQL}
+REVIEWED_SQL = {**frozen.REVIEWED_SQL, **MORE_REVIEWED_SQL}
 
 
 def _warehouse(dialect: str, recorder: Recorder) -> Any:

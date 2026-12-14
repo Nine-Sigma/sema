@@ -17,14 +17,22 @@ from unittest.mock import MagicMock
 import sqlglot
 from sqlglot import exp
 
-from sema.binding.importer_utils import fetch, fetch_in_order, select_sql
-from sema.binding.spec_sections import CodeListRoles, RelationRef
+from sema.binding.importer_utils import fetch, fetch_in_order, read_details, select_sql
+from sema.binding.spec_sections import (
+    CodeListRoles,
+    DetailRoles,
+    DetailsSpec,
+    RelationRef,
+    StatusRole,
+)
 from sema.ingest.duckdb_staging import Staging
 from sema.intake.calls.ledger import Ledger, RunLedger
 from sema.intake.land.landing import LandedRelation, LandResult, Provenance
 from sema.intake.land.profile import EvidencePolicy, ProfileTools
 from sema.intake.land.relations import RelationProvider
 from sema.intake.report.report_utils import _NullQuery
+from sema.intake.verify import roles_utils
+from sema.intake.verify.roles_contained import outside_counts
 
 Rows = list[tuple[Any, ...]]
 Respond = Callable[[str], Rows]
@@ -148,6 +156,31 @@ def scenarios(
         "fetch_in_order": (lambda: fetch_in_order(provider, ref, ["item_id", "label"]),
                            _describe_or([])),
         "null_rows": (lambda: null_query.rows(present), _fixed([])),
+        **_caller_scenarios(provider, ref, tools),
+    }
+
+
+def _caller_scenarios(
+    provider: RelationProvider, ref: RelationRef, tools: ProfileTools
+) -> dict[str, tuple[Callable[[], object], Respond]]:
+    """Statements whose conditions a caller writes and a builder above only wraps."""
+    status = StatusRole(column="label", active_values=["a"], retired_values=["b"])
+    section = roles_utils.BoundSection("code_lists", ref, CodeListRoles(
+        code="item_id", display="label", status=status))
+    dates = {"valid_from": "label", "valid_to": "rank"}
+    details = DetailsSpec(relation=ref, on=["item_id", "parent_id"],
+                          roles=DetailRoles(definition="label"))
+    scope = select_sql(provider, ref, ["item_id"])
+    return {
+        "valid_dates": (lambda: roles_utils._valid_dates(section, dates, tools),
+                        _fixed([(5, 0)])),
+        "role_value_checks": (lambda: (
+            roles_utils._status_values(section, {"status": "label"}, tools),
+            roles_utils._lang_tags(section, {"lang": "label"}, tools),
+            roles_utils._display_nulls(section, "label", tools),
+            outside_counts(tools, ref, "item_id", ["parent_id"]),
+        ), _fixed([(5, 0)])),
+        "read_details": (lambda: read_details(provider, details, scope), _fixed([])),
     }
 
 
