@@ -246,12 +246,14 @@ def overlap_sql(relation_sql: str, typed_groups: Sequence[Sequence[str]]) -> str
 
 
 def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str, bound: int) -> str:
-    """Cycles, roots, depth, and whether the ancestry closure still grows past ``bound`` steps.
+    """Cycles, roots, depth, and whether the ancestry closure is still incomplete at ``bound``.
 
     Spark inlines deterministic CTEs, so a level that read every level before it would expand
     into thousands of reads. Each squaring step joins only the step before it to itself, doubling
     the reach, so log2(bound) steps close the hierarchy; windows over the last step replace
-    every further reference. A node with a cyclic ancestor is left out of the depth.
+    every further reference. A node with a cyclic ancestor is left out of the depth. The bound
+    is reached when a node's ancestor lies ``bound`` links away by its shortest path and still
+    has a parent, or further, so the closure would still gain a pair past the bound.
     """
     squarings = (bound - 1).bit_length()
     return (
@@ -262,31 +264,33 @@ def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str, bound: int) -
         " links AS (SELECT child, parent FROM edges WHERE parent IS NOT NULL),"
         " nodes AS (SELECT child AS node FROM edges UNION SELECT parent FROM links),"
         f" {', '.join(_squaring_steps(squarings))},"
-        " t1 AS (SELECT node, ancestor, dist, MAX(dist) OVER (PARTITION BY node) AS reach,"
+        " t1 AS (SELECT node, ancestor, dist, near, MAX(dist) OVER (PARTITION BY node) AS reach,"
         " MAX(CASE WHEN node = ancestor AND dist > 0 THEN 1 ELSE 0 END)"
         f" OVER (PARTITION BY node) AS cyclic FROM s{squarings}),"
-        " t2 AS (SELECT node, ancestor, dist, reach, cyclic,"
+        " t2 AS (SELECT node, ancestor, dist, near, reach, cyclic,"
         " MAX(CASE WHEN node = ancestor THEN cyclic END)"
         " OVER (PARTITION BY ancestor) AS anc_cyclic,"
         " MAX(CASE WHEN node = ancestor THEN reach END)"
         " OVER (PARTITION BY ancestor) AS anc_reach"
         " FROM t1),"
-        " t3 AS (SELECT node, ancestor, dist, reach, cyclic, anc_reach,"
+        " t3 AS (SELECT node, ancestor, dist, near, reach, cyclic, anc_reach,"
         " MAX(anc_cyclic) OVER (PARTITION BY node) AS tainted FROM t2)"
         " SELECT SUM(CASE WHEN node = ancestor AND cyclic = 1 THEN 1 ELSE 0 END),"
         " SUM(CASE WHEN node = ancestor AND reach = 0 THEN 1 ELSE 0 END),"
         " COALESCE(MAX(CASE WHEN tainted = 0 AND anc_reach = 0 THEN dist END), 0),"
-        f" MAX(CASE WHEN tainted = 0 AND dist >= {bound} AND (dist > {bound} OR anc_reach > 0)"
+        f" MAX(CASE WHEN tainted = 0 AND near >= {bound} AND (near > {bound} OR anc_reach > 0)"
         " THEN 1 ELSE 0 END)"
         " FROM t3"
     )
 
 
 def _squaring_steps(squarings: int) -> list[str]:
-    """Step k pairs each node with every ancestor within 2**k links, at the longest distance."""
-    return ["s0 AS (SELECT child AS node, parent AS ancestor, 1 AS dist FROM links"
-            " UNION ALL SELECT node, node, 0 FROM nodes)"] + [
-        f"s{k} AS (SELECT a.node, b.ancestor, MAX(a.dist + b.dist) AS dist"
+    """Step k pairs each node with every ancestor within 2**k links, at the longest and the
+    shortest distance."""
+    return ["s0 AS (SELECT child AS node, parent AS ancestor, 1 AS dist, 1 AS near FROM links"
+            " UNION ALL SELECT node, node, 0, 0 FROM nodes)"] + [
+        f"s{k} AS (SELECT a.node, b.ancestor, MAX(a.dist + b.dist) AS dist,"
+        " MIN(a.near + b.near) AS near"
         f" FROM s{k - 1} a JOIN s{k - 1} b ON b.node = a.ancestor"
         " GROUP BY a.node, b.ancestor)"
         for k in range(1, squarings + 1)

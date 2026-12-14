@@ -1,8 +1,9 @@
 """Unit P3a, node B1: the hierarchy and path statements run without a recursive UNION.
 
 Results equal the statements at ab64e21 on every hierarchy within the depth bound
-(``p3a_frozen_env``). ``bound_reached`` is true when the ancestry closure still gains a pair
-at the last level, so a long cycle or a deep chain fails closed and a short cycle does not.
+(``p3a_frozen_env``). ``bound_reached`` is true when the ancestry closure is still incomplete at
+the bound: some ancestor's shortest path is longer than the bound. A long cycle or a deep chain
+fails closed; a short cycle, a chain at the bound, or a deep chain with shortcuts does not.
 """
 
 from __future__ import annotations
@@ -195,6 +196,21 @@ def test_a_chain_past_the_bound_with_a_shortcut_to_the_root_still_reaches_it(
     checked = _check(staging, [*chain(_bound() + 1), (f"c{_bound() + 1}", "c0")])
 
     assert checked.bound_reached is True
+
+
+def test_a_chain_past_the_bound_with_two_step_shortcuts_closes_within_it(
+    staging: Staging,
+) -> None:
+    """Every node is at most about half the chain away by its shortest path, so nothing is cut."""
+    rows = [*chain(_bound() + 1), *((f"c{i}", f"c{i - 2}") for i in range(2, _bound() + 2))]
+    edge_table(staging, "h", rows)
+    tools = _tools(staging)
+
+    checked = tools.check_hierarchy(EDGES, "child", "parent")
+    failures, _ = edge_list_hierarchy._acyclic(EDGES, "child", "parent", tools)
+
+    assert checked.bound_reached is False
+    assert failures == []
 
 
 def test_a_node_below_a_cycle_is_left_out_of_the_depth(staging: Staging) -> None:
