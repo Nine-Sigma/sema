@@ -14,6 +14,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import sqlglot
+from sqlglot import exp
 
 from sema.binding.spec_sections import RelationRef
 from sema.ingest.duckdb_staging import Staging
@@ -54,6 +56,10 @@ def _tools(staging: Staging) -> ProfileTools:
     return ProfileTools(provider, EvidencePolicy(), MagicMock(), stage="structure")
 
 
+def _tools_over(provider: RelationProvider) -> ProfileTools:
+    return ProfileTools(provider, EvidencePolicy(), MagicMock(), stage="structure")
+
+
 def _check(staging: Staging, rows: list[tuple[str | None, str | None]]) -> Any:
     edge_table(staging, "h", rows)
     return _tools(staging).check_hierarchy(EDGES, "child", "parent")
@@ -80,6 +86,54 @@ def _closure_size(rows: list[tuple[str | None, str | None]]) -> int:
         return closure[node]
 
     return sum(len(ancestors(node)) for node in parents)
+
+
+def _squaring_join_ceiling(rows: list[tuple[str | None, str | None]], bound: int) -> int:
+    """Sum over middle nodes b of |ancestors*(b)| x |descendants*(b)|, reflexive, within bound.
+
+    One squaring step joins a level to itself on the middle node, so no step can hold more.
+    """
+    up: dict[str, set[str]] = {}
+    down: dict[str, set[str]] = {}
+    for child, parent in rows:
+        for node in (child, parent):
+            if node is not None:
+                up.setdefault(node, set())
+                down.setdefault(node, set())
+        if child is not None and parent is not None:
+            up[child].add(parent)
+            down[parent].add(child)
+
+    def reach(start: str, step: dict[str, set[str]]) -> int:
+        seen, frontier = {start}, {start}
+        for _ in range(bound):
+            frontier = {n for f in frontier for n in step[f]} - seen
+            seen |= frontier
+        return len(seen)
+
+    return sum(reach(b, up) * reach(b, down) for b in up)
+
+
+def _inlined_reads(sql: str, schema: str, table: str) -> int:
+    """References to the base table once every CTE reference is expanded in place."""
+    tree = sqlglot.parse_one(sql, read="duckdb")
+    names = {cte.alias_or_name for cte in tree.find_all(exp.CTE)}
+    refs: dict[str | None, list[str]] = {}
+    for found in tree.find_all(exp.Table):
+        owner = found.find_ancestor(exp.CTE)
+        key = owner.alias_or_name if owner is not None else None
+        if found.name in names and not found.db:
+            refs.setdefault(key, []).append(found.name)
+        elif (found.db, found.name) == (schema, table):
+            refs.setdefault(key, []).append("")
+    memo: dict[str | None, int] = {}
+
+    def count(key: str | None) -> int:
+        if key not in memo:
+            memo[key] = sum(1 if ref == "" else count(ref) for ref in refs.get(key, []))
+        return memo[key]
+
+    return count(None)
 
 
 def _max_operator_rows(staging: Staging, sql: str, profile: Path) -> int:
@@ -128,6 +182,33 @@ def test_a_chain_below_the_bound_keeps_its_depth(staging: Staging) -> None:
     assert checked.bound_reached is False
 
 
+def test_a_chain_exactly_at_the_bound_does_not_reach_it(staging: Staging) -> None:
+    checked = _check(staging, chain(_bound()))
+
+    assert (checked.cycle_count, checked.root_count, checked.max_depth) == (0, 1, _bound())
+    assert checked.bound_reached is False
+
+
+def test_a_chain_past_the_bound_with_a_shortcut_to_the_root_still_reaches_it(
+    staging: Staging,
+) -> None:
+    checked = _check(staging, [*chain(_bound() + 1), (f"c{_bound() + 1}", "c0")])
+
+    assert checked.bound_reached is True
+
+
+def test_a_node_below_a_cycle_is_left_out_of_the_depth(staging: Staging) -> None:
+    """Accepted: such a graph fails no_cycles first; only the report reads max_depth there."""
+    rows: list[tuple[str | None, str | None]] = [
+        ("r", None), ("a", "r"), ("x", "a"), ("y", "x"), ("x", "y"),
+        ("n", "y"), ("n", "a"), ("m", "n"),
+    ]
+    checked = _check(staging, rows)
+
+    assert (checked.cycle_count, checked.root_count, checked.max_depth) == (2, 1, 1)
+    assert checked.bound_reached is False
+
+
 def test_a_chain_deeper_than_the_bound_reaches_it(staging: Staging) -> None:
     checked = _check(staging, chain(_bound() + 1))
 
@@ -162,7 +243,11 @@ def test_a_short_cycle_still_fails_on_cycles(staging: Staging) -> None:
 def test_a_twenty_layer_diamond_keeps_rows_near_its_closure(
     staging: Staging, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A path-counting walk (UNION ALL with a depth cap) holds about four million rows here."""
+    """Peak rows stay under one squaring step's join ceiling (10,680 here; closure 760).
+
+    The squaring statement peaks at 10,568. A path-counting walk (UNION ALL with a depth cap)
+    holds about four million rows here.
+    """
     rows = diamond(20)
     edge_table(staging, "h", rows)
     with monkeypatch.context() as patched:
@@ -170,9 +255,18 @@ def test_a_twenty_layer_diamond_keeps_rows_near_its_closure(
         _tools(staging).check_hierarchy(EDGES, "child", "parent")
 
     closure = _closure_size(rows)
+    peak = _max_operator_rows(staging, recorder[-1], tmp_path / "profile.json")
     assert closure == 760
-    assert closure <= _max_operator_rows(staging, recorder[-1], tmp_path / "profile.json")
-    assert _max_operator_rows(staging, recorder[-1], tmp_path / "profile.json") <= 4 * closure
+    assert closure <= peak <= _squaring_join_ceiling(rows, _bound())
+
+
+def test_the_inlined_statement_reads_its_edge_relation_at_most_128_times() -> None:
+    """Spark inlines deterministic CTEs; the level-by-level walk read the relation 3,389 times."""
+    recorder = Recorder(respond=lambda sql: [(0, 1, 1, False)])
+    provider = RelationProvider(warehouse=None, staging=staging_mock(recorder))
+    _tools_over(provider).check_hierarchy(EDGES, "child", "parent")
+
+    assert _inlined_reads(recorder.issued[-1], "land", "h") <= 128
 
 
 # prefix paths
