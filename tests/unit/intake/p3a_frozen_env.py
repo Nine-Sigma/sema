@@ -218,24 +218,24 @@ STAGING_SQL: dict[str, list[str]] = {
     "count_listed_names": [
         (
             "SELECT COUNT(DISTINCT CASE WHEN o = 0 THEN n END), COUNT(DISTINCT CASE WHEN o = 0 "
-            "AND n IN ('alpha beta', 'gamma') THEN n END), COUNT(CASE WHEN o = 1 THEN 1 END) FROM "
-            "(SELECT CONCAT_WS(' ', NULLIF(CASE WHEN LENGTH(p0_0) >= 4 AND SUBSTR(p0_0, "
-            "LENGTH(p0_0), 1) = 's' AND SUBSTR(p0_0, LENGTH(p0_0) - 1, 1) <> 's' THEN "
-            "SUBSTR(p0_0, 1, LENGTH(p0_0) - 1) ELSE p0_0 END, ''), NULLIF(CASE WHEN LENGTH(p0_1) "
-            ">= 4 AND SUBSTR(p0_1, LENGTH(p0_1), 1) = 's' AND SUBSTR(p0_1, LENGTH(p0_1) - 1, 1) "
-            "<> 's' THEN SUBSTR(p0_1, 1, LENGTH(p0_1) - 1) ELSE p0_1 END, ''), NULLIF(CASE WHEN "
-            "LENGTH(p1_0) >= 4 AND SUBSTR(p1_0, LENGTH(p1_0), 1) = 's' AND SUBSTR(p1_0, "
-            "LENGTH(p1_0) - 1, 1) <> 's' THEN SUBSTR(p1_0, 1, LENGTH(p1_0) - 1) ELSE p1_0 END, "
-            "'')) AS n, CASE WHEN regexp_extract(v, '[^ -~]', 0) <> '' OR c2 <> '' OR p0_2 <> '' "
-            "OR p1_1 <> '' THEN 1 ELSE 0 END AS o FROM (SELECT v, c2, LOWER(regexp_extract(c0, "
-            "'^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p0_0, LOWER(regexp_extract(c0, "
-            "'^[A-Z]*[a-z0-9]+([A-Z]+[a-z0-9]*)', 1)) AS p0_1, LOWER(regexp_extract(c0, "
-            "'^[A-Z]*[a-z0-9]+(?:[A-Z]+[a-z0-9]+){1}([A-Z]+[a-z0-9]*)', 1)) AS p0_2, "
-            "LOWER(regexp_extract(c1, '^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p1_0, "
+            "AND n IN ('alpha beta', 'gamma') THEN n END), COUNT(CASE WHEN o = 1 THEN 1 END) "
+            "FROM (SELECT COALESCE(ARRAY_TO_STRING([NULLIF(CASE WHEN LENGTH(p0_0) >= 4 AND "
+            "SUBSTR(p0_0, LENGTH(p0_0), 1) = 's' AND SUBSTR(p0_0, LENGTH(p0_0) - 1, 1) <> 's' "
+            "THEN SUBSTR(p0_0, 1, LENGTH(p0_0) - 1) ELSE p0_0 END, ''), NULLIF(CASE WHEN "
+            "LENGTH(p0_1) >= 4 AND SUBSTR(p0_1, LENGTH(p0_1), 1) = 's' AND SUBSTR(p0_1, "
+            "LENGTH(p0_1) - 1, 1) <> 's' THEN SUBSTR(p0_1, 1, LENGTH(p0_1) - 1) ELSE p0_1 END, "
+            "''), NULLIF(CASE WHEN LENGTH(p1_0) >= 4 AND SUBSTR(p1_0, LENGTH(p1_0), 1) = 's' AND "
+            "SUBSTR(p1_0, LENGTH(p1_0) - 1, 1) <> 's' THEN SUBSTR(p1_0, 1, LENGTH(p1_0) - 1) "
+            "ELSE p1_0 END, '')], ' '), '') AS n, CASE WHEN regexp_extract(v, '[^ -~]', 0) <> '' "
+            "OR c2 <> '' OR p0_2 <> '' OR p1_1 <> '' THEN 1 ELSE 0 END AS o FROM (SELECT v, c2, "
+            "LOWER(regexp_extract(c0, '^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p0_0, "
+            "LOWER(regexp_extract(c0, '^[A-Z]*[a-z0-9]+([A-Z]+[a-z0-9]*)', 1)) AS p0_1, "
+            "LOWER(regexp_extract(c0, '^[A-Z]*[a-z0-9]+(?:[A-Z]+[a-z0-9]+){1}([A-Z]+[a-z0-9]*)', "
+            "1)) AS p0_2, LOWER(regexp_extract(c1, '^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p1_0, "
             "LOWER(regexp_extract(c1, '^[A-Z]*[a-z0-9]+([A-Z]+[a-z0-9]*)', 1)) AS p1_1 FROM "
             "(SELECT v, regexp_extract(v, '^[^A-Za-z0-9]*([A-Za-z0-9]+)', 1) AS c0, "
-            "regexp_extract(v, '^[^A-Za-z0-9]*(?:[A-Za-z0-9]+[^A-Za-z0-9]+){1}([A-Za-z0-9]+)', 1) "
-            "AS c1, regexp_extract(v, "
+            "regexp_extract(v, '^[^A-Za-z0-9]*(?:[A-Za-z0-9]+[^A-Za-z0-9]+){1}([A-Za-z0-9]+)', "
+            "1) AS c1, regexp_extract(v, "
             "'^[^A-Za-z0-9]*(?:[A-Za-z0-9]+[^A-Za-z0-9]+){2}([A-Za-z0-9]+)', 1) AS c2 FROM "
             "(SELECT v FROM (SELECT TRIM(CAST(\"label\" AS STRING)) AS v FROM \"land\".\"items\" "
             "WHERE \"label\" IS NOT NULL) t WHERE v <> '' AND SUBSTR(v, 1, 6) <> '_sema_') s) c) "
@@ -320,6 +320,37 @@ REVIEWED_SQL: dict[str, tuple[list[str], str]] = {
             ),
         ],
         "DESCRIBE TABLE reads as DESCRIBE; NULLS LAST orders nulls as staging does",
+    ),
+    "count_listed_names": (
+        [
+            (
+                "SELECT COUNT(DISTINCT CASE WHEN o = 0 THEN n END), COUNT(DISTINCT CASE WHEN o = 0 "
+                "AND n IN ('alpha beta', 'gamma') THEN n END), COUNT(CASE WHEN o = 1 THEN 1 END) "
+                "FROM (SELECT COALESCE(ARRAY_JOIN(ARRAY(NULLIF(CASE WHEN LENGTH(p0_0) >= 4 AND "
+                "SUBSTR(p0_0, LENGTH(p0_0), 1) = 's' AND SUBSTR(p0_0, LENGTH(p0_0) - 1, 1) <> 's' "
+                "THEN SUBSTR(p0_0, 1, LENGTH(p0_0) - 1) ELSE p0_0 END, ''), NULLIF(CASE WHEN "
+                "LENGTH(p0_1) >= 4 AND SUBSTR(p0_1, LENGTH(p0_1), 1) = 's' AND SUBSTR(p0_1, "
+                "LENGTH(p0_1) - 1, 1) <> 's' THEN SUBSTR(p0_1, 1, LENGTH(p0_1) - 1) ELSE p0_1 END, "
+                "''), NULLIF(CASE WHEN LENGTH(p1_0) >= 4 AND SUBSTR(p1_0, LENGTH(p1_0), 1) = 's' "
+                "AND SUBSTR(p1_0, LENGTH(p1_0) - 1, 1) <> 's' THEN SUBSTR(p1_0, 1, LENGTH(p1_0) - "
+                "1) ELSE p1_0 END, '')), ' '), '') AS n, CASE WHEN regexp_extract(v, '[^ -~]', 0) "
+                "<> '' OR c2 <> '' OR p0_2 <> '' OR p1_1 <> '' THEN 1 ELSE 0 END AS o FROM (SELECT "
+                "v, c2, LOWER(regexp_extract(c0, '^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p0_0, "
+                "LOWER(regexp_extract(c0, '^[A-Z]*[a-z0-9]+([A-Z]+[a-z0-9]*)', 1)) AS p0_1, "
+                "LOWER(regexp_extract(c0, "
+                "'^[A-Z]*[a-z0-9]+(?:[A-Z]+[a-z0-9]+){1}([A-Z]+[a-z0-9]*)', 1)) AS p0_2, "
+                "LOWER(regexp_extract(c1, '^([A-Z]+[a-z0-9]*|[a-z0-9]+)', 1)) AS p1_0, "
+                "LOWER(regexp_extract(c1, '^[A-Z]*[a-z0-9]+([A-Z]+[a-z0-9]*)', 1)) AS p1_1 FROM "
+                "(SELECT v, regexp_extract(v, '^[^A-Za-z0-9]*([A-Za-z0-9]+)', 1) AS c0, "
+                "regexp_extract(v, '^[^A-Za-z0-9]*(?:[A-Za-z0-9]+[^A-Za-z0-9]+){1}([A-Za-z0-9]+)', "
+                "1) AS c1, regexp_extract(v, "
+                "'^[^A-Za-z0-9]*(?:[A-Za-z0-9]+[^A-Za-z0-9]+){2}([A-Za-z0-9]+)', 1) AS c2 FROM "
+                "(SELECT v FROM (SELECT TRIM(CAST(`label` AS STRING)) AS v FROM `sch`.`items` "
+                "WHERE `label` IS NOT NULL) t WHERE v <> '' AND SUBSTR(v, 1, 6) <> '_sema_') s) c) "
+                "p) w"
+            ),
+        ],
+        "CONCAT_WS -> ARRAY_TO_STRING: same results, and no COALESCE wrap of each word",
     ),
 }
 

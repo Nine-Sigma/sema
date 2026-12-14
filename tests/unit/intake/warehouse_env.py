@@ -75,7 +75,7 @@ def unreadable() -> Unreadable:
 class FakeConnector(Connector):
     """Answers ``read_schema_metadata`` from a fixed result and counts every read."""
 
-    sql_dialect = "databricks"
+    sql_dialect = "duckdb"  # its queries run on a DuckDB stand-in or a canned answer
 
     def __init__(
         self,

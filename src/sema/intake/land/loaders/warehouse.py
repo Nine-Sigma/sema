@@ -73,7 +73,9 @@ def land_warehouse(
         locator_kind="relation",
         locator=namespace,
     )
-    provider = RelationProvider(warehouse=connector.execute_query, staging=None)
+    provider = RelationProvider(
+        warehouse=connector.execute_query, staging=None, dialect=connector.sql_dialect
+    )
     tools = ProfileTools(provider, EvidencePolicy(), ledger, stage=STAGE)
     return LandResult(
         medium="warehouse",

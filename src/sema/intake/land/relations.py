@@ -1,9 +1,9 @@
 """Resolve a spec relation to a read query against the warehouse or staging.
 
 The importer never knows where a relation lives: it asks the provider for the
-query function of each ``RelationRef``. Statements are built by the caller from
-spec identifiers only, each quoted with the provider's identifier quote; the
-provider runs them unchanged.
+query function of each ``RelationRef``. Callers write DuckDB SQL from spec
+identifiers only, each double-quoted. Staging runs it as written; the warehouse
+runs it transpiled to the warehouse dialect.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from itertools import takewhile
 from typing import Any
+
+import sqlglot
 
 from sema.binding.spec_sections import RelationRef
 from sema.ingest.duckdb_staging import Staging
@@ -24,31 +26,28 @@ class MissingProviderError(ValueError):
     """A spec names a provider the caller did not supply."""
 
 
-class UnquotableIdentifierError(ValueError):
-    """A spec identifier holds the provider's quote character and cannot be quoted."""
-
-
 @dataclass(frozen=True)
 class RelationProvider:
     warehouse: QueryFn | None
     staging: Staging | None
+    dialect: str | None = None
 
     def query(self, ref: RelationRef) -> QueryFn:
         if ref.provider == "staging":
             return self._staging_query(ref)
-        if self.warehouse is None:
+        warehouse = self.warehouse
+        if warehouse is None:
             raise _missing(ref)
-        return self.warehouse
+        return lambda sql: warehouse(self.issued(ref, sql))
+
+    def issued(self, ref: RelationRef, sql: str) -> str:
+        """The text that runs for DuckDB ``sql`` on ``ref``'s provider."""
+        if ref.provider == "staging" or self.dialect in (None, "duckdb"):
+            return sql
+        return sqlglot.transpile(sql, read="duckdb", write=self.dialect)[0]
 
     def quote(self, ref: RelationRef, identifier: str) -> str:
-        if ref.provider == "staging":
-            return quote_ident(identifier)
-        if "`" in identifier:
-            raise UnquotableIdentifierError(
-                f"warehouse identifier {identifier!r} holds a backtick; the "
-                f"warehouse quotes identifiers with backticks, so rename it"
-            )
-        return f"`{identifier}`"
+        return quote_ident(identifier)
 
     def relation_sql(self, ref: RelationRef) -> str:
         return ".".join(self.quote(ref, part) for part in ref.name.split("."))

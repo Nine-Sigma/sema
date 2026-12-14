@@ -369,7 +369,8 @@ class ProfileTools:
         if self.memo is not None and key in self.memo:
             return self.memo[key]
         query = self.provider.query(ref)
-        self.ledger.sql(self.stage, ref.provider, statement, value_bearing, schema_relation)
+        issued = self.provider.issued(ref, statement)
+        self.ledger.sql(self.stage, ref.provider, issued, value_bearing, schema_relation)
         rows = query(statement)
         if self.memo is not None:
             self.memo[key] = rows

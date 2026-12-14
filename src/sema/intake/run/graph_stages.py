@@ -141,8 +141,13 @@ class Stages:
 
     @property
     def provider(self) -> RelationProvider:
-        query = self.warehouse.execute_query if self.warehouse is not None else None
-        return RelationProvider(warehouse=query, staging=self.staging)
+        if self.warehouse is None:
+            return RelationProvider(warehouse=None, staging=self.staging)
+        return RelationProvider(
+            warehouse=self.warehouse.execute_query,
+            staging=self.staging,
+            dialect=self.warehouse.sql_dialect,
+        )
 
     def close(self) -> None:
         if self._staging is not None:
