@@ -130,6 +130,7 @@ class Stages:
         )
         self._staging: Staging | None = None
         self._memo: dict[tuple[object, ...], object] = {}
+        self._statements: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
 
     @property
     def staging(self) -> Staging:
@@ -162,9 +163,11 @@ class Stages:
     def tools(
         self, stage: str, structure: StructureResult | None = None, approvals: Approvals = ()
     ) -> ProfileTools:
+        """Land and the dry run write staging before they read it, so they get no memo."""
+        memo = None if stage in (LAND, DRY_RUN) else self._statements
         return ProfileTools(
             self.provider, self._policy(approvals), self.ledger,
-            stage=stage, structure=structure, land=self.land(),
+            stage=stage, structure=structure, land=self.land(), memo=memo,
         )
 
     def profiles(self, stage: str) -> list[RelationProfile]:

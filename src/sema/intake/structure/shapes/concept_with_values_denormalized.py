@@ -105,6 +105,9 @@ def _is_entity(
 
 def determines(profile: RelationProfile, group_by: str, column: str, tools: ProfileTools) -> bool:
     """``group_by`` functionally determines ``column`` over the rows where it is non-null."""
+    keys, values = profile.column(group_by), profile.column(column)
+    if keys and values and keys.null_rate == 0 and values.distinct_count > keys.distinct_count:
+        return False
     ref = profile.ref
     present = f"{tools.provider.quote(ref, column)} IS NOT NULL"
     groups = tools.count_distinct(ref, [group_by], where=present)
@@ -118,6 +121,8 @@ def _unique_per_group(
         return False
     if code.is_unique:
         return True
+    if group_by.distinct_count * code.distinct_count < profile.row_count:
+        return False
     return tools.count_distinct(profile.ref, [group_by.name, code.name]) == profile.row_count
 
 

@@ -119,6 +119,7 @@ class ProfileTools:
         vocabulary: CodeLookup | None = None,
         loaded_systems: frozenset[str] = frozenset(),
         land: LandResult | None = None,
+        memo: dict[tuple[str, str], list[tuple[Any, ...]]] | None = None,
     ) -> None:
         self.provider = provider
         self.policy = policy
@@ -128,6 +129,7 @@ class ProfileTools:
         self.vocabulary = vocabulary
         self.loaded_systems = loaded_systems
         self.land = land
+        self.memo = memo
         self.value_requests: list[NeedsValues] = []
 
     def list_relations(self, provider_name: Provider, namespace: str) -> list[RelationListing]:
@@ -200,7 +202,7 @@ class ProfileTools:
     def count_distinct(
         self, ref: RelationRef, columns: Sequence[str], *, where: str | None = None
     ) -> int:
-        quoted = [self.provider.quote(ref, column) for column in columns]
+        quoted = [self.provider.quote(ref, column) for column in sorted(columns)]
         statement = distinct_tuples_sql(self.provider.relation_sql(ref), quoted, where)
         return int(self._run(ref, statement)[0][0])
 
@@ -363,6 +365,12 @@ class ProfileTools:
         value_bearing: bool = False,
         schema_relation: bool = False,
     ) -> list[tuple[Any, ...]]:
+        key = (ref.provider, statement)
+        if self.memo is not None and key in self.memo:
+            return self.memo[key]
         query = self.provider.query(ref)
         self.ledger.sql(self.stage, ref.provider, statement, value_bearing, schema_relation)
-        return query(statement)
+        rows = query(statement)
+        if self.memo is not None:
+            self.memo[key] = rows
+        return rows
