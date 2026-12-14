@@ -2,7 +2,8 @@
 
 ``listed_names_sql`` normalizes each value inside SQL exactly as ``lexicon.normalize`` does,
 using only ``regexp_extract``, ``LOWER``, ``SUBSTR``, ``LENGTH``, ``TRIM``, ``NULLIF``, and
-``CONCAT_WS``, which the staging and warehouse dialects share, and returns three counts: the
+``ARRAY_TO_STRING``, which transpile from DuckDB to the warehouse dialects (``CONCAT_WS`` would
+gain a ``COALESCE`` per word and join empty words), and returns three counts: the
 distinct normalized values, how many of those are among the names, and the rows it does not
 compare.
 
@@ -70,8 +71,9 @@ def listed_names_sql(relation_sql: str, column: str, names: Collection[str]) -> 
         f" WHERE {column} IS NOT NULL) t"
         f" WHERE v <> '' AND SUBSTR(v, 1, {len(LOADER_COLUMN_PREFIX)}) <> {prefix}"
     )
+    joined = f"COALESCE(ARRAY_TO_STRING([{words}], ' '), '')"
     normalized = (
-        f"SELECT CONCAT_WS(' ', {words}) AS n, CASE WHEN {apart} THEN 1 ELSE 0 END AS o"
+        f"SELECT {joined} AS n, CASE WHEN {apart} THEN 1 ELSE 0 END AS o"
         f" FROM (SELECT v, c{width}, {pieces} FROM (SELECT v, {chunks} FROM ({texts}) s) c) p"
     )
     return (

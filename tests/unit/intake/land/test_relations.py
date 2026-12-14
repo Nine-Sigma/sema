@@ -156,20 +156,16 @@ def _provider() -> Any:
         (STAGING_REF, PUNCTUATED, f'"{PUNCTUATED}"'),
         (STAGING_REF, "table", '"table"'),
         (STAGING_REF, 'say "hi"', '"say ""hi"""'),
-        (WAREHOUSE_REF, "code", "`code`"),
-        (WAREHOUSE_REF, "Column Name", "`Column Name`"),
-        (WAREHOUSE_REF, 'say "hi"', '`say "hi"`'),
+        (WAREHOUSE_REF, "code", '"code"'),
+        (WAREHOUSE_REF, "Column Name", '"Column Name"'),
+        (WAREHOUSE_REF, 'say "hi"', '"say ""hi"""'),
+        (WAREHOUSE_REF, "odd`name", '"odd`name"'),
     ],
 )
-def test_quote_uses_the_provider_identifier_quote(
+def test_quote_double_quotes_for_every_provider(
     ref: RelationRef, identifier: str, expected: str
 ) -> None:
     assert _provider().quote(ref, identifier) == expected
-
-
-def test_warehouse_rejects_an_identifier_holding_a_backtick() -> None:
-    with pytest.raises(ValueError, match=r"(?i)backtick.*odd`name|odd`name.*backtick"):
-        _provider().quote(WAREHOUSE_REF, "odd`name")
 
 
 @pytest.mark.parametrize(
@@ -181,20 +177,17 @@ def test_warehouse_rejects_an_identifier_holding_a_backtick() -> None:
             '"land_a2"."codes_a2__Concepts"',
         ),
         (RelationRef(provider="staging", name="codes"), '"codes"'),
-        (WAREHOUSE_REF, "`cat`.`schema`.`concept`"),
+        (WAREHOUSE_REF, '"cat"."schema"."concept"'),
+        (
+            RelationRef(provider="warehouse", name="cat.sch`ema.concept"),
+            '"cat"."sch`ema"."concept"',
+        ),
     ],
 )
 def test_relation_sql_splits_the_dotted_name_and_quotes_each_part(
     ref: RelationRef, expected: str
 ) -> None:
     assert _provider().relation_sql(ref) == expected
-
-
-def test_relation_sql_rejects_a_warehouse_part_holding_a_backtick() -> None:
-    ref = RelationRef(provider="warehouse", name="cat.sch`ema.concept")
-
-    with pytest.raises(ValueError, match=r"(?i)backtick"):
-        _provider().relation_sql(ref)
 
 
 def test_warehouse_statement_names_the_relation_with_backticks() -> None:
@@ -223,9 +216,8 @@ def test_warehouse_statement_names_the_relation_with_backticks() -> None:
         }
     )
 
-    import_concept_source(
-        spec, RelationProvider(warehouse=warehouse, staging=None), dataset_map={}
-    )
+    provider = RelationProvider(warehouse=warehouse, staging=None, dialect="databricks")
+    import_concept_source(spec, provider, dataset_map={})
 
     assert statements == ["SELECT `code`, `label` FROM `cat`.`schema`.`concept`"]
 

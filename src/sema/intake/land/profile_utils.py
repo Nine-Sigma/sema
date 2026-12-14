@@ -75,6 +75,7 @@ class HierarchyCheck:
     cycle_count: int
     root_count: int
     max_depth: int
+    bound_reached: bool
 
 
 @dataclass(frozen=True)
@@ -244,28 +245,56 @@ def overlap_sql(relation_sql: str, typed_groups: Sequence[Sequence[str]]) -> str
     return f"WITH {', '.join([scan, *ranges])} {pairs}"
 
 
-def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str) -> str:
-    """Cyclic nodes are their own ancestor; depth is walked over the acyclic part only.
+def hierarchy_sql(relation_sql: str, id_col: str, parent_col: str, bound: int) -> str:
+    """Cycles, roots, depth, and whether the ancestry closure is still incomplete at ``bound``.
 
-    Both recursions use UNION, so each stops once it adds no new row.
+    Spark inlines deterministic CTEs, so a level that read every level before it would expand
+    into thousands of reads. Each squaring step joins only the step before it to itself, doubling
+    the reach, so log2(bound) steps close the hierarchy; windows over the last step replace
+    every further reference. A node with a cyclic ancestor is left out of the depth. The bound
+    is reached when a node's ancestor lies ``bound`` links away by its shortest path and still
+    has a parent, or further, so the closure would still gain a pair past the bound.
     """
+    squarings = (bound - 1).bit_length()
     return (
-        "WITH RECURSIVE edges AS ("
+        "WITH edges AS ("
         f"SELECT DISTINCT CAST({id_col} AS {TEXT_TYPE}) AS child,"
         f" CAST({parent_col} AS {TEXT_TYPE}) AS parent"
         f" FROM {relation_sql} WHERE {id_col} IS NOT NULL),"
         " links AS (SELECT child, parent FROM edges WHERE parent IS NOT NULL),"
         " nodes AS (SELECT child AS node FROM edges UNION SELECT parent FROM links),"
-        " ancestry(node, ancestor) AS (SELECT child, parent FROM links UNION"
-        " SELECT a.node, l.parent FROM ancestry a JOIN links l ON l.child = a.ancestor),"
-        " cyclic AS (SELECT DISTINCT node FROM ancestry WHERE node = ancestor),"
-        " roots AS (SELECT node FROM nodes WHERE node NOT IN (SELECT child FROM links)),"
-        " walk(node, depth) AS (SELECT node, 0 FROM roots UNION"
-        " SELECT l.child, w.depth + 1 FROM walk w JOIN links l ON l.parent = w.node"
-        " WHERE l.child NOT IN (SELECT node FROM cyclic))"
-        " SELECT (SELECT COUNT(*) FROM cyclic), (SELECT COUNT(*) FROM roots),"
-        " (SELECT COALESCE(MAX(depth), 0) FROM walk)"
+        f" {', '.join(_squaring_steps(squarings))},"
+        " t1 AS (SELECT node, ancestor, dist, near, MAX(dist) OVER (PARTITION BY node) AS reach,"
+        " MAX(CASE WHEN node = ancestor AND dist > 0 THEN 1 ELSE 0 END)"
+        f" OVER (PARTITION BY node) AS cyclic FROM s{squarings}),"
+        " t2 AS (SELECT node, ancestor, dist, near, reach, cyclic,"
+        " MAX(CASE WHEN node = ancestor THEN cyclic END)"
+        " OVER (PARTITION BY ancestor) AS anc_cyclic,"
+        " MAX(CASE WHEN node = ancestor THEN reach END)"
+        " OVER (PARTITION BY ancestor) AS anc_reach"
+        " FROM t1),"
+        " t3 AS (SELECT node, ancestor, dist, near, reach, cyclic, anc_reach,"
+        " MAX(anc_cyclic) OVER (PARTITION BY node) AS tainted FROM t2)"
+        " SELECT SUM(CASE WHEN node = ancestor AND cyclic = 1 THEN 1 ELSE 0 END),"
+        " SUM(CASE WHEN node = ancestor AND reach = 0 THEN 1 ELSE 0 END),"
+        " COALESCE(MAX(CASE WHEN tainted = 0 AND anc_reach = 0 THEN dist END), 0),"
+        f" MAX(CASE WHEN tainted = 0 AND near >= {bound} AND (near > {bound} OR anc_reach > 0)"
+        " THEN 1 ELSE 0 END)"
+        " FROM t3"
     )
+
+
+def _squaring_steps(squarings: int) -> list[str]:
+    """Step k pairs each node with every ancestor within 2**k links, at the longest and the
+    shortest distance."""
+    return ["s0 AS (SELECT child AS node, parent AS ancestor, 1 AS dist, 1 AS near FROM links"
+            " UNION ALL SELECT node, node, 0, 0 FROM nodes)"] + [
+        f"s{k} AS (SELECT a.node, b.ancestor, MAX(a.dist + b.dist) AS dist,"
+        " MIN(a.near + b.near) AS near"
+        f" FROM s{k - 1} a JOIN s{k - 1} b ON b.node = a.ancestor"
+        " GROUP BY a.node, b.ancestor)"
+        for k in range(1, squarings + 1)
+    ]
 
 
 def distinct_tuples_sql(
@@ -320,12 +349,12 @@ def paths_sql(relation_sql: str, column: str, separator: str) -> str:
         "WITH RECURSIVE codes AS (SELECT DISTINCT"
         f" CAST({column} AS {TEXT_TYPE}) AS code FROM {relation_sql} WHERE {column} IS NOT NULL),"
         f" prefixes(path) AS (SELECT {parent('code')} FROM codes WHERE INSTR(code, {sep}) > 0"
-        f" UNION SELECT {parent('path')} FROM prefixes WHERE INSTR(path, {sep}) > 0)"
+        f" UNION ALL SELECT {parent('path')} FROM prefixes WHERE INSTR(path, {sep}) > 0)"
         " SELECT (SELECT COUNT(*) FROM codes),"
         f" (SELECT COUNT(*) FROM codes WHERE INSTR(code, {sep}) > 0),"
         f" (SELECT COUNT(*) FROM codes WHERE SUBSTR(code, 1, 1) = {sep}"
         f" OR SUBSTR(code, LENGTH(code), 1) = {sep} OR INSTR(code, {doubled}) > 0),"
-        " (SELECT COUNT(*) FROM prefixes WHERE path NOT IN (SELECT code FROM codes)),"
+        " (SELECT COUNT(DISTINCT path) FROM prefixes WHERE path NOT IN (SELECT code FROM codes)),"
         f" (SELECT COUNT(*) FROM codes WHERE {spaced})"
     )
 

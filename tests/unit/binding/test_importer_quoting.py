@@ -33,7 +33,6 @@ PERSON,NOTE,Free note,skip,Not part of the model
 """
 STATEMENT_KEYWORDS = {"SELECT", "FROM", "WHERE", "IN", "OR", "AND"}
 DOUBLE_QUOTED = re.compile(r'"(?:[^"]|"")*"')
-BACKTICKED = re.compile(r"`(?:[^`]|``)*`")
 WORD = re.compile(r"[A-Za-z_]\w*")
 
 
@@ -179,7 +178,7 @@ def test_filter_fragment_stays_verbatim(landed: tuple[Staging, list[str]]) -> No
     assert all(sql.endswith(f" WHERE {fragment}") for sql in filtered), filtered
 
 
-def test_every_version_1_warehouse_identifier_is_backtick_quoted() -> None:
+def test_every_version_1_warehouse_identifier_is_double_quoted() -> None:
     from sema.binding.importer import import_concept_source
     from sema.binding.spec import load_concept_source_spec
 
@@ -201,7 +200,7 @@ def test_every_version_1_warehouse_identifier_is_backtick_quoted() -> None:
         con.close()
 
     assert statements
-    assert [_unquoted_words(sql, BACKTICKED) for sql in statements] == [set()] * len(
+    assert [_unquoted_words(sql, DOUBLE_QUOTED) for sql in statements] == [set()] * len(
         statements
     ), statements
-    assert all("FROM `lib`." in sql for sql in statements), statements
+    assert all('FROM "lib".' in sql for sql in statements), statements

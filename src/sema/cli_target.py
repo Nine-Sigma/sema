@@ -124,6 +124,7 @@ def import_cmd(
     """Import a concept library into a manifest plus an authored-evidence sidecar."""
     from sema.binding.importer import import_concept_source, write_import
     from sema.binding.spec import load_concept_source_spec, load_dataset_map
+    from sema.connectors.databricks import DatabricksConnector
     from sema.ingest.duckdb_staging import Staging
     from sema.intake.land.relations import RelationProvider
 
@@ -133,7 +134,10 @@ def import_cmd(
         staging = Staging(str(staging_path), schemas=()) if staging_path else None
         bindings = spec.authored_bindings
         dataset_map = load_dataset_map(bindings.dataset_map) if bindings else {}
-        provider = RelationProvider(warehouse=_lazy_warehouse(), staging=staging)
+        provider = RelationProvider(
+            warehouse=_lazy_warehouse(), staging=staging,
+            dialect=DatabricksConnector.sql_dialect,
+        )
         result = import_concept_source(
             spec, provider, dataset_map=dataset_map, staging=staging
         )

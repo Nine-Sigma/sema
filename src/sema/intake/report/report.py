@@ -195,6 +195,8 @@ def _hierarchy(
     write_edges(staging, namespace, HIERARCHY_TABLE, edges)
     ref = RelationRef(provider="staging", name=f"{namespace}.{HIERARCHY_TABLE}")
     check = tools.check_hierarchy(ref, *EDGE_COLUMNS)
+    if check.bound_reached:
+        logger.warning("hierarchy check reached its depth bound; max_depth is a lower bound")
     return check.root_count, check.max_depth, edges.orphan_parents
 
 

@@ -203,6 +203,8 @@ def _acyclic(ref: RelationRef, child: str, parent: str, tools: ProfileTools) -> 
     }
     if checked.cycle_count:
         return [failure("no_cycles", ref.name, parent, cycle_count=checked.cycle_count)], evidence
+    if checked.bound_reached:
+        return [failure("within_depth_bound", ref.name, parent)], evidence
     return [], evidence
 
 

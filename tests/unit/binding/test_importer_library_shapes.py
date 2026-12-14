@@ -50,7 +50,7 @@ class _RecordingQuery:
         return [
             (sql, rows)
             for sql, rows in self.calls
-            if RELATIONSHIP_FROM in sql.replace("`", "")
+            if RELATIONSHIP_FROM in sql.replace("`", "").replace('"', "")
         ]
 
 

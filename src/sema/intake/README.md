@@ -51,7 +51,7 @@ The tabular loader picks the header as the first of the first 50 rows where at l
 
 ## Identifier quoting
 
-`RelationProvider.quote(ref, identifier)` wraps an identifier in double quotes on `staging`, doubling an embedded double quote, and in backticks on `warehouse`, where an identifier containing a backtick is rejected. `RelationProvider.relation_sql(ref)` splits a dotted relation name on `.` and quotes each part. Every importer statement and every profiling statement builds its relation and column names through these two methods, so a column such as `Column Name`, `table`, or one holding a comma can be bound as a role. A spec's `filter` fragment is passed through verbatim, because the operator writes it as SQL.
+`RelationProvider.quote(ref, identifier)` wraps an identifier in double quotes on every provider through `quote_ident`, doubling an embedded double quote; no identifier is rejected. `RelationProvider.relation_sql(ref)` splits a dotted relation name on `.` and quotes each part. Every importer statement and every profiling statement builds its relation and column names through these two methods, so a column such as `Column Name`, `table`, or one holding a comma can be bound as a role. Statements are DuckDB SQL: `staging` runs them as written, and `RelationProvider.query` transpiles a `warehouse` statement with `sqlglot` to the connector's `sql_dialect`. A spec's `filter` fragment is passed through verbatim, because the operator writes it as SQL, so on a warehouse relation it is read as DuckDB SQL.
 
 ## Profiling and evidence policy
 
