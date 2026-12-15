@@ -1,0 +1,51 @@
+from unittest.mock import MagicMock
+
+import pytest
+
+from sema.llm_client import LLMClient, LLMStageError, TableSummary
+from sema.log import logger
+
+pytestmark = pytest.mark.unit
+
+
+def _client(content: object) -> LLMClient:
+    llm = MagicMock()
+    structured = MagicMock()
+    structured.invoke.side_effect = Exception("structured output failed")
+    llm.with_structured_output.return_value = structured
+    llm.invoke.return_value = MagicMock(content=content)
+    return LLMClient(llm, retry_max_attempts=1, use_structured_output="true")
+
+
+def test_a_reasoning_reply_parses_from_its_text_blocks_only() -> None:
+    client = _client([
+        {"type": "reasoning", "summary": [
+            {"type": "summary_text", "text": 'maybe {"entity_name": "Wrong"}'},
+        ]},
+        {"type": "text", "text": '{"entity_name": "Patient"}'},
+    ])
+    assert client.invoke("prompt", TableSummary).entity_name == "Patient"
+    assert client.last_path == "plain_invoke"
+
+
+def test_a_text_block_with_no_text_adds_nothing() -> None:
+    client = _client([{"type": "text", "text": None}, '{"entity_name": "Patient"}'])
+    assert client.invoke("prompt", TableSummary).entity_name == "Patient"
+
+
+def test_string_blocks_join_in_order() -> None:
+    client = _client(['{"entity_name": ', '"Patient"}'])
+    assert client.invoke("prompt", TableSummary).entity_name == "Patient"
+
+
+def test_an_exhausted_chain_logs_every_step_at_warning() -> None:
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(str(message)), level="WARNING")
+    try:
+        with pytest.raises(LLMStageError):
+            _client("no json here").invoke(
+                "prompt", TableSummary, table_ref="t", stage_name="L2 stage_b",
+            )
+    finally:
+        logger.remove(sink)
+    assert any("structured_output" in m and "plain_invoke" in m for m in messages)

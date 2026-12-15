@@ -67,3 +67,17 @@ def resolve_structured_support(
     if not has_method:
         return False
     return probe_structured_output(llm)
+
+
+def content_text(content: Any) -> str:
+    """A reply's text. A block list keeps only its text blocks, so a reasoning model's
+    reasoning never reaches the JSON parser."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return str(content)
+    return "".join(
+        item if isinstance(item, str) else str(item.get("text") or "")
+        for item in content
+        if isinstance(item, str) or (isinstance(item, dict) and item.get("type") == "text")
+    )
