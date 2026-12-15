@@ -81,3 +81,33 @@ def test_the_fit_judges_the_context_after_the_deny_filter() -> None:
     assert estimate(DENIED) > budget  # before the deny filter the twelfth table overflows
 
     assert _tables(budget_tokens=budget, estimate_tokens=estimate)[-1] == "yard"
+
+
+def _with_values(count: int) -> SemanticCandidateSet:
+    tables = [_entity(f"bay{i:02d}", 0.95 - i * 0.01) for i in range(11)]
+    values = [
+        {"type": "value", "property_name": "Kind", "column": "kind", "table": "yard",
+         "code": f"K{i:04d}", "label": f"kind number {i:04d}", "confidence": 0.9}
+        for i in range(count)
+    ]
+    return SemanticCandidateSet(
+        query=QUESTION, candidates=[*tables, _entity("yard", 0.84, "kind"), *values],
+    )
+
+
+def test_value_lists_are_fitted_before_a_table_is_left_out() -> None:
+    dialect = DuckDBConnector.sql_dialect or ""
+    bare = prune_to_sco(_with_values(1), max_entities=12)
+    budget = estimate(build_sql_prompt(bare, QUESTION, dialect, max_chars=sys.maxsize)) * 2
+    full = prune_to_sco(_with_values(2000), max_entities=12)
+    assert estimate(build_sql_prompt(full, QUESTION, dialect, max_chars=sys.maxsize)) > budget
+
+    provider = CoreSContextProvider(MagicMock(), budget_tokens=budget, estimate_tokens=estimate)
+    provider.engine = SimpleNamespace(  # type: ignore[assignment]
+        retrieve=lambda question: _with_values(2000))
+    provider(QUESTION, lambda _column: False)
+
+    assert provider.last_sco is not None
+    assert [a.table for a in provider.last_sco.physical_assets][-1] == "yard"
+    (kinds,) = provider.last_sco.governed_values
+    assert 0 < len(kinds.values) < 2000
