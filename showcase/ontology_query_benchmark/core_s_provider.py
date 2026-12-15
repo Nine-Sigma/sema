@@ -60,8 +60,11 @@ class CoreSContextProvider:
 
             def fits(pruned: SemanticContextObject) -> bool:
                 # Value lists are fitted before a table is left out: a table outranks values.
-                kept = fitted(without_denied(pruned, is_denied), question, budget, estimate,
-                              self.frame, self.dialect)
+                post_deny = without_denied(pruned, is_denied)
+                if _overshoot(fit_values(post_deny, 0), question, budget, estimate, self.frame,
+                              self.dialect) > 0:
+                    return False  # no value budget can fit these tables
+                kept = fitted(post_deny, question, budget, estimate, self.frame, self.dialect)
                 return _overshoot(kept, question, budget, estimate, self.frame,
                                   self.dialect) <= 0  # fmt: skip
 

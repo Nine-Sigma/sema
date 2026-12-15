@@ -20,6 +20,7 @@ from sema.models.context import SemanticCandidateSet
 from sema.pipeline.context import prune_to_sco
 from showcase.ontology_query_benchmark.core_s_provider import (
     CoreSContextProvider,
+    _overshoot,
     without_denied,
 )
 
@@ -111,3 +112,4 @@ def test_value_lists_are_fitted_before_a_table_is_left_out() -> None:
     assert [a.table for a in provider.last_sco.physical_assets][-1] == "yard"
     (kinds,) = provider.last_sco.governed_values
     assert 0 < len(kinds.values) < 2000
+    assert _overshoot(provider.last_sco, QUESTION, budget, estimate, str, dialect) <= 0
