@@ -398,8 +398,8 @@ class TestEqualNameNomination:
 
     def test_columns_the_semantic_stage_did_not_type_as_identifiers_are_not_proposed(self):
         cols = [
-            _col("row_tag", "member", sem="identifier"),
-            _col("row_tag", "claim", sem="categorical"),
+            _col("batch_label", "member", sem="identifier"),
+            _col("batch_label", "claim", sem="categorical"),
             _col("status", "member"),
             _col("status", "claim"),
         ]
@@ -407,7 +407,7 @@ class TestEqualNameNomination:
 
     def test_unproposed_columns_cost_no_warehouse_profile(self):
         lookup = MagicMock(return_value=(10, 10))
-        cols = [_col("row_tag", "member", sem="categorical"), _col("row_tag", "claim")]
+        cols = [_col("batch_label", "member", sem="categorical"), _col("batch_label", "claim")]
         assert _prebuild_profiles_for_candidates(cols, lookup) == {}
         lookup.assert_not_called()
 
