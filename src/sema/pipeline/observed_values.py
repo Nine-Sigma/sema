@@ -54,5 +54,6 @@ def _write(
         edge={"verification": "observed", "observed_distinct": len(held),
               "null_rows": counts.get(None, 0)},
         source_schema=schema,
-        confidence=0.5,
+        # No label is claimed, so any decoded label of a later build outranks these terms.
+        confidence=0.0,
     )
