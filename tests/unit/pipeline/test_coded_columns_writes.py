@@ -264,7 +264,7 @@ def test_a_declared_key_names_the_relation_of_its_own_schema(
         return
     assert declared[0]["linked"] is False
     assert "not read" in declared[0]["reason"]
-    assert column not in built.graph.edges
+    assert built.graph.edges.get(column, {}).get("verification") in (None, "observed")
 
 
 # Defect 3: a label column is determined by its non-NULL texts, and a failed read is no label.

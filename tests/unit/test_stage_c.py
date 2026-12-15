@@ -371,6 +371,23 @@ class TestStageCBatching:
         assert llm.invoke.call_count == 2
         assert set(results) == {"a", "b", "c"}
 
+    def test_a_reply_without_some_columns_is_logged(
+        self, caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from sema.engine.semantic import SemanticEngine
+        from sema.llm_client import LLMClient
+
+        llm = MagicMock(spec=LLMClient)
+        llm.invoke.return_value = StageCBatchResult(columns=[])
+        engine = SemanticEngine(llm_client=llm, run_id="run-1")
+        table_meta = {
+            "table_name": "t", "table_ref": "databricks://ws/cat/sch/t",
+            "columns": [{"name": "a", "data_type": "STRING", "top_values": [{"value": "A"}]}],
+        }
+        engine.run_stage_c(table_meta, _stage_a(), _stage_b([_b_col("a", needs_c=True)]))
+
+        assert "nothing for 1 of 1 columns" in caplog.text
+
 
 class TestStageCFromProfile:
     def test_a_profiled_low_distinct_column_triggers_stage_c(self) -> None:

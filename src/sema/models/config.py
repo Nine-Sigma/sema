@@ -139,6 +139,7 @@ class EmbeddingConfig(BaseSettings):
 
 class ProfilingConfig(BaseSettings):
     categorical_threshold: int = 500
+    observed_value_bound: int = 50
     top_k_values: int = 100
     sample_rows: int = 5
     max_sample_values: int = 5

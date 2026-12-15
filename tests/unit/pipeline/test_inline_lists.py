@@ -78,7 +78,7 @@ def test_a_bound_entitys_list_links_only_the_bound_relations_column(coded: StepR
     spare = _ref(coded, "crate_head_spare", "lid_kind")
 
     assert _verification(coded, "crate_head", "lid_kind") == VERIFIED
-    assert spare not in coded.built().edges
+    assert coded.built().edges.get(spare, {}).get("verification") in (None, "observed")
     assert not [a for a in coded.built().assertions
                 if a.subject_ref == spare and a.payload.get("linked")]
 

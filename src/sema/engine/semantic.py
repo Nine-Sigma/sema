@@ -475,6 +475,12 @@ class SemanticEngine:
         self._finalize_attempt(attempt, parsed_ok=True)
         for cr in batch_result.columns:
             results[cr.column] = cr
+        missing = {entry["column"] for entry in prompt_input} - set(results)
+        if missing:
+            logger.warning(
+                f"Stage C returned nothing for {len(missing)} of {len(prompt_input)} columns "
+                f"in {table_ref}"
+            )
         return results
 
     def interpret_table_staged(
