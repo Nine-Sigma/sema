@@ -126,3 +126,19 @@ class TestAliasExpansion:
         results = _expand_alias_hit(mock_engine, hit)
         entities = [r for r in results if r["type"] == "entity"]
         assert len(entities) == 0
+
+
+class TestValueExpansion:
+    def test_a_value_set_reaches_the_context_whatever_the_columns_type(self, mock_engine) -> None:
+        from sema.pipeline.retrieval_utils import _expand_values
+
+        mock_engine._run_query.return_value = [
+            {"code": "Male", "label": None, "vocabulary_name": "person_sex_values"},
+        ]
+        physical = [{"table_name": "person", "schema_name": "s", "catalog": "c", "columns": [
+            {"column": "sex", "property": "Sex", "semantic_type": "identifier"},
+        ]}]
+
+        values = _expand_values(mock_engine, physical)
+
+        assert [(v["column"], v["code"]) for v in values] == [("sex", "Male")]
