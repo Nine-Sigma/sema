@@ -54,6 +54,8 @@ class FKCandidate:
     pk_ref: str
     fk_ref: str
     catalog: str = ""
+    # Proposed by an equal name alone, with no key suffix: only data can confirm it.
+    by_equal_name: bool = False
 
 
 def normalize_type(data_type: str) -> str:
@@ -123,7 +125,10 @@ def _candidates_within_schema(
     out: list[FKCandidate] = []
     for fk_col in cols:
         root = fk_name_root(fk_col.name)
-        if not root or fk_col.ref is None:
+        if fk_col.ref is None:
+            continue
+        if not root:
+            out.extend(_equal_name_candidates(fk_col, cols))
             continue
         if fk_col.table_name.lower() == root:
             continue
@@ -140,7 +145,28 @@ def _candidates_within_schema(
     return out
 
 
-def fk_candidate(pk_col: ExtractedColumn, fk_col: ExtractedColumn) -> FKCandidate:
+def _equal_name_candidates(
+    fk_col: ExtractedColumn, cols: list[ExtractedColumn],
+) -> list[FKCandidate]:
+    """Columns of other tables with the same normalized name, both of a key type."""
+    key_types = _INTEGER_TYPES | _TEXT_TYPES
+    if normalize_type(fk_col.data_type) not in key_types:
+        return []
+    name = normalized_name(fk_col.name)
+    return [
+        fk_candidate(pk_col, fk_col, by_equal_name=True)
+        for pk_col in cols
+        if pk_col.ref is not None
+        and pk_col.table_name != fk_col.table_name
+        and normalized_name(pk_col.name) == name
+        and normalize_type(pk_col.data_type) in key_types
+        and types_compatible(pk_col.data_type, fk_col.data_type)
+    ]
+
+
+def fk_candidate(
+    pk_col: ExtractedColumn, fk_col: ExtractedColumn, *, by_equal_name: bool = False,
+) -> FKCandidate:
     return FKCandidate(
         pk_table=pk_col.table_name,
         pk_column=pk_col.name,
@@ -152,6 +178,7 @@ def fk_candidate(pk_col: ExtractedColumn, fk_col: ExtractedColumn) -> FKCandidat
         pk_ref=pk_col.ref or "",
         fk_ref=fk_col.ref or "",
         catalog=fk_col.catalog,
+        by_equal_name=by_equal_name,
     )
 
 

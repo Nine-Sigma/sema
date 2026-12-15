@@ -124,6 +124,7 @@ class TestCandidateEnumeration:
         pairs = {
             (c.fk_table, c.fk_column, c.pk_table)
             for c in enumerate_candidates_from_metadata(cols)
+            if not c.by_equal_name
         }
         assert pairs == {("visit", "site_id", "site")}
 
@@ -334,3 +335,44 @@ class TestReferencedColumnWithoutProfile:
         )
         assert JoinDetector().should_materialize(out[0]) is False
         assert JoinDetector(materialization_threshold=0.70).should_materialize(out[0]) is True
+
+
+class TestEqualNameNomination:
+    """A pair named alike with no key suffix stands on data alone."""
+
+    def setup_method(self):
+        self.cols = [_col("member_number", "member"), _col("member_number", "claim")]
+        self.referenced = (SCHEMA, "member", "member_number")
+        self.referencing = (SCHEMA, "claim", "member_number")
+
+    def _detect(self, profiles=None, covered=None, threshold=DEFAULT_MATERIALIZE_THRESHOLD):
+        sampler = None if covered is None else (lambda key: {"M1", "M2", "M3", "M4", "M5"})
+        containment = None if covered is None else (lambda key, values: covered)
+        return JoinDetector(materialization_threshold=threshold).detect(
+            columns=self.cols, source_schema=SCHEMA, profiles=profiles,
+            sampler=sampler, containment=containment,
+        )
+
+    def test_unique_referenced_side_and_contained_sample_join(self):
+        out = self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}, covered=5)
+        assert [(fk.candidate.fk_table, fk.candidate.pk_table, fk.tier) for fk in out] == [
+            ("claim", "member", 1),
+        ]
+
+    def test_without_profiles_nothing_is_proposed_even_with_the_structural_opt_in(self):
+        assert self._detect(threshold=0.70) == []
+
+    def test_cardinality_alone_is_not_enough(self):
+        assert self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}) == []
+
+    def test_a_sample_below_the_coverage_threshold_joins_nothing(self):
+        assert self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}, covered=3) == []
+
+    def test_two_unique_columns_named_alike_join_nothing(self):
+        self.cols = [_col("id", "site", "BIGINT"), _col("id", "move", "BIGINT")]
+        profiles = {(SCHEMA, "site", "id"): (9, 9), (SCHEMA, "move", "id"): (9, 9)}
+        assert self._detect(profiles, covered=5) == []
+
+    def test_columns_of_no_key_type_are_not_proposed(self):
+        cols = [_col("score", "member", "DOUBLE"), _col("score", "claim", "DOUBLE")]
+        assert enumerate_candidates_from_metadata(cols) == []
