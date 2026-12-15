@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from sema.llm_client_utils import reply_text
 from sema.log import logger
 
 
@@ -20,11 +21,7 @@ def synthesize_results(
 
     try:
         response = llm.invoke(prompt)
-        return (
-            response.content
-            if hasattr(response, "content")
-            else str(response)
-        )
+        return reply_text(response)
     except Exception as e:
         logger.warning("Result synthesis failed: {}", e)
         return f"Query returned {row_count} rows."

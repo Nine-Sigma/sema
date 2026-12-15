@@ -1,6 +1,7 @@
 """Helpers for LLMClient: token accounting, key normalization, structured-output support detection."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel
@@ -67,3 +68,42 @@ def resolve_structured_support(
     if not has_method:
         return False
     return probe_structured_output(llm)
+
+
+def content_text(content: Any) -> str:
+    """A reply's text. A block list keeps only its text blocks, so a reasoning model's
+    reasoning never reaches the JSON parser."""
+    if isinstance(content, str):
+        blocks = _serialized_blocks(content)
+        return content if blocks is None else content_text(blocks)
+    if not isinstance(content, list):
+        return str(content)
+    return "".join(
+        item if isinstance(item, str) else str(item.get("text") or "")
+        for item in content
+        if isinstance(item, str) or (isinstance(item, dict) and item.get("type") == "text")
+    )
+
+
+def _serialized_blocks(text: str) -> list[Any] | None:
+    """The block list a client serialized to JSON text (databricks_langchain does), or None
+    for any other text, a JSON array of other objects included."""
+    if not text.lstrip().startswith("["):
+        return None
+    try:
+        items = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    kinds = {"text", "reasoning", "thinking", "redacted_thinking"}
+    if not isinstance(items, list) or not items:
+        return None
+    if all(isinstance(i, dict) and i.get("type") in kinds for i in items):
+        return items
+    return None
+
+
+def reply_text(response: Any) -> str:
+    """A chat model reply's text, with any reasoning blocks dropped."""
+    if not hasattr(response, "content"):
+        return str(response)
+    return content_text(response.content)
