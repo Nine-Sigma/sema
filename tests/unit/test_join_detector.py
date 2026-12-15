@@ -354,7 +354,7 @@ class TestEqualNameNomination:
         )
 
     def test_unique_referenced_side_and_contained_sample_join(self):
-        out = self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}, covered=5)
+        out = self._detect({self.referenced: (600, 600), self.referencing: (600, 4000)}, covered=5)
         assert [(fk.candidate.fk_table, fk.candidate.pk_table, fk.tier) for fk in out] == [
             ("claim", "member", 1),
         ]
@@ -363,14 +363,17 @@ class TestEqualNameNomination:
         assert self._detect(threshold=0.70) == []
 
     def test_cardinality_alone_is_not_enough(self):
-        assert self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}) == []
+        assert self._detect({self.referenced: (600, 600), self.referencing: (600, 4000)}) == []
 
     def test_a_sample_below_the_coverage_threshold_joins_nothing(self):
-        assert self._detect({self.referenced: (5, 5), self.referencing: (5, 40)}, covered=3) == []
+        assert self._detect({self.referenced: (600, 600), self.referencing: (600, 4000)}, covered=3) == []
+
+    def test_a_referenced_column_of_code_list_size_joins_nothing(self):
+        assert self._detect({self.referenced: (4, 4), self.referencing: (4, 40)}, covered=5) == []
 
     def test_two_unique_columns_named_alike_join_nothing(self):
         self.cols = [_col("id", "site", "BIGINT"), _col("id", "move", "BIGINT")]
-        profiles = {(SCHEMA, "site", "id"): (9, 9), (SCHEMA, "move", "id"): (9, 9)}
+        profiles = {(SCHEMA, "site", "id"): (900, 900), (SCHEMA, "move", "id"): (900, 900)}
         assert self._detect(profiles, covered=5) == []
 
     def test_columns_of_no_key_type_are_not_proposed(self):

@@ -149,6 +149,8 @@ def _equal_name_candidates(
     fk_col: ExtractedColumn, cols: list[ExtractedColumn],
 ) -> list[FKCandidate]:
     """Columns of other tables with the same normalized name, both of a key type."""
+    # shortcut: each such column costs one unbounded COUNT(DISTINCT) before data rejects it;
+    # cap or bound these profiles once a wide schema shares many names across tables.
     key_types = _INTEGER_TYPES | _TEXT_TYPES
     if normalize_type(fk_col.data_type) not in key_types:
         return []

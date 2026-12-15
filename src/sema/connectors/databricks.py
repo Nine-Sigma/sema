@@ -93,6 +93,8 @@ class DatabricksConnector(Connector):
             finally:
                 if timer is not None:
                     timer.cancel()
+            if expired.is_set():
+                raise StatementTimeout(f"past {timeout_s} s")
             if max_rows is not None and len(rows) > max_rows:
                 raise RowCapExceeded(f"more than {max_rows} rows")
             return [d[0] for d in cursor.description or []], [tuple(row) for row in rows]

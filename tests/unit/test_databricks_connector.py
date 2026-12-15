@@ -503,6 +503,14 @@ class TestExecuteQueryWithColumns:
             connector.execute_query_with_columns("SELECT 1", timeout_s=0.05)
         assert cancelled.is_set()
 
+    def test_a_cancel_the_driver_does_not_raise_still_times_out(self, connector, mock_cursor):
+        cancelled = threading.Event()
+        mock_cursor.cancel.side_effect = cancelled.set
+        mock_cursor.execute.side_effect = lambda _query: cancelled.wait(2)
+        mock_cursor.fetchall.return_value = []
+        with pytest.raises(StatementTimeout):
+            connector.execute_query_with_columns("SELECT 1", timeout_s=0.05)
+
     def test_relation_counts_read_through_it(self, connector, mock_cursor):
         mock_cursor.description = [("count",)]
         mock_cursor.fetchall.return_value = [(7,)]

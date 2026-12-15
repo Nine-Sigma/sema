@@ -19,6 +19,7 @@ from typing import Callable
 
 from sema.engine.join_detector_utils import (
     COVERAGE_THRESHOLD as COVERAGE_THRESHOLD,
+    LOW_CARDINALITY_BOUND,
     FKCandidate,
     enumerate_candidates_from_metadata,
     verify_cardinality,
@@ -140,14 +141,15 @@ class JoinDetector:
         sampler: SamplerFn | None,
         containment: ContainmentFn | None,
     ) -> FKAssertion | None:
-        """Tier 1 or nothing: a unique referenced column, a repeating referencing one, and
-        the referencing sample contained in it. Two unique columns named alike (two
-        surrogate keys) are not a reference."""
+        """Tier 1 or nothing: a unique referenced column of more distinct values than a code
+        list holds, a repeating referencing one, and the referencing sample contained in it.
+        Two unique columns named alike (two surrogate keys) are not a reference; low-distinct
+        columns named alike are coded columns' to bind."""
         pk_stats = (profiles or {}).get(pk_key)
         fk_stats = (profiles or {}).get(fk_key)
         if pk_stats is None or fk_stats is None:
             return None
-        if not 0 < pk_stats[0] == pk_stats[1] or fk_stats[0] == fk_stats[1]:
+        if not LOW_CARDINALITY_BOUND < pk_stats[0] == pk_stats[1] or fk_stats[0] == fk_stats[1]:
             return None
         coverage = self._coverage(pk_key, fk_key, sampler, containment)
         if coverage is None or coverage < COVERAGE_THRESHOLD:
