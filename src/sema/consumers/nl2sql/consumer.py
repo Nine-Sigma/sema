@@ -21,6 +21,7 @@ from sema.consumers.nl2sql.current_relations import (
     inline,
 )
 from sema.consumers.nl2sql.join_completeness import missing_join_predicates
+from sema.llm_client_utils import reply_text
 from sema.models.context import SemanticContextObject
 
 
@@ -256,10 +257,6 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
 
 def _extract_sql(response: Any) -> str:
     """The reply's first fenced block, without its language tag; else the reply as written."""
-    raw = (
-        response.content
-        if hasattr(response, "content")
-        else str(response)
-    ).strip()
+    raw = reply_text(response).strip()
     fenced = re.search(r"```(?:\w*[ \t]*\n|sql\b)?(.*?)```", raw, re.DOTALL | re.IGNORECASE)
     return (fenced.group(1) if fenced else raw).strip()

@@ -100,3 +100,10 @@ def _serialized_blocks(text: str) -> list[Any] | None:
     if all(isinstance(i, dict) and i.get("type") in kinds for i in items):
         return items
     return None
+
+
+def reply_text(response: Any) -> str:
+    """A chat model reply's text, with any reasoning blocks dropped."""
+    if not hasattr(response, "content"):
+        return str(response)
+    return content_text(response.content)

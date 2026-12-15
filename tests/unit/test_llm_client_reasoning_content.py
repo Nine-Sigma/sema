@@ -3,6 +3,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from sema.consumers.nl2sql.consumer import _extract_sql
+from sema.consumers.nl2sql.synthesize import synthesize_results
 from sema.llm_client import LLMClient, LLMStageError, TableSummary
 from sema.llm_client_utils import content_text
 from sema.log import logger
@@ -65,3 +67,18 @@ def test_an_exhausted_chain_logs_every_step_at_warning() -> None:
     finally:
         logger.remove(sink)
     assert any("structured_output" in m and "plain_invoke" in m for m in messages)
+
+
+def _reasoning_reply(text: str) -> MagicMock:
+    blocks = [{"type": "reasoning", "summary": []}, {"type": "text", "text": text}]
+    return MagicMock(content=json.dumps(blocks))
+
+
+def test_generated_sql_comes_from_the_text_block_of_a_reasoning_reply() -> None:
+    assert _extract_sql(_reasoning_reply("```sql\nSELECT 1\n```")) == "SELECT 1"
+
+
+def test_a_synthesized_answer_is_the_text_block_of_a_reasoning_reply() -> None:
+    llm = MagicMock()
+    llm.invoke.return_value = _reasoning_reply("Two rows.")
+    assert synthesize_results("q", "SELECT 1", {"row_count": 2}, llm) == "Two rows."

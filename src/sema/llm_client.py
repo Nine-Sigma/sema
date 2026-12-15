@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sema.llm_client_utils import (
     approx_tokens,
-    content_text,
+    reply_text,
     normalize_keys,
     resolve_structured_support,
     try_usage_tokens,
@@ -454,9 +454,7 @@ class LLMClient:
     def _raw_invoke(self, prompt: str) -> str:
         response = self._llm.invoke(prompt)
         self._last_response = response
-        if not hasattr(response, "content"):
-            return str(response)
-        return content_text(response.content)
+        return reply_text(response)
 
     def _invoke_with_retry(self, fn: Callable[..., Any], step_name: str = "") -> Any:
         last_error: Exception | None = None
