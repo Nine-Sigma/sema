@@ -1,8 +1,10 @@
+import json
 from unittest.mock import MagicMock
 
 import pytest
 
 from sema.llm_client import LLMClient, LLMStageError, TableSummary
+from sema.llm_client_utils import content_text
 from sema.log import logger
 
 pytestmark = pytest.mark.unit
@@ -26,6 +28,20 @@ def test_a_reasoning_reply_parses_from_its_text_blocks_only() -> None:
     ])
     assert client.invoke("prompt", TableSummary).entity_name == "Patient"
     assert client.last_path == "plain_invoke"
+
+
+def test_a_block_list_serialized_to_json_text_parses_from_its_text_blocks() -> None:
+    blocks = [
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "{}"}]},
+        {"type": "text", "text": '{"entity_name": "Patient"}'},
+    ]
+    client = _client(json.dumps(blocks))
+    assert client.invoke("prompt", TableSummary).entity_name == "Patient"
+
+
+def test_a_json_array_reply_that_is_not_a_block_list_stays_as_it_is() -> None:
+    reply = '[{"type": "Patient", "name": "a"}]'
+    assert content_text(reply) == reply
 
 
 def test_a_text_block_with_no_text_adds_nothing() -> None:
