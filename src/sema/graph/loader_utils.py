@@ -51,10 +51,12 @@ def _guarded_set(alias: str, fields: list[str]) -> str:
 
 _FETCH_COLUMNS_QUERY = (
     "MATCH (c:Column) WHERE c.schema_name = $schema_name "
+    "OPTIONAL MATCH (p:Property)-[:PROPERTY_ON_COLUMN]->(c) "
+    "WITH c, head(collect(DISTINCT p.semantic_type)) AS semantic_type "
     "RETURN c.name AS name, c.table_name AS table_name, "
     "c.catalog AS catalog, c.schema_name AS schema_name, "
     "c.data_type AS data_type, c.nullable AS nullable, "
-    "c.comment AS comment, c.ref AS ref"
+    "c.comment AS comment, c.ref AS ref, semantic_type"
 )
 
 
@@ -74,6 +76,7 @@ def fetch_columns_by_schema(
             nullable=bool(row.get("nullable", True)),
             comment=row.get("comment"),
             ref=row.get("ref"),
+            semantic_type=row.get("semantic_type"),
         )
         for row in rows
     ]

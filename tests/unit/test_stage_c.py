@@ -338,3 +338,62 @@ class TestStageCPartialFailure:
         # gender succeeded, os_status failed
         assert "gender" in results
         assert "os_status" not in results
+
+
+def _decoded(name: str) -> StageCResult:
+    return StageCResult(
+        column=name, decoded_categories=[{"raw": "A", "label": "a"}], uncertainty=0.1,
+    )
+
+
+class TestStageCBatching:
+    def test_eligible_columns_are_decoded_in_batches_of_the_column_batch_size(self) -> None:
+        from sema.engine.semantic import SemanticEngine
+        from sema.llm_client import LLMClient
+
+        llm = MagicMock(spec=LLMClient)
+        llm.invoke.side_effect = [
+            StageCBatchResult(columns=[_decoded("a"), _decoded("b")]),
+            StageCBatchResult(columns=[_decoded("c")]),
+        ]
+        engine = SemanticEngine(llm_client=llm, run_id="run-1", column_batch_size=2)
+        table_meta = {
+            "table_name": "t", "table_ref": "databricks://ws/cat/sch/t",
+            "columns": [
+                {"name": n, "data_type": "STRING", "top_values": [{"value": "A"}]}
+                for n in ("a", "b", "c")
+            ],
+        }
+        stage_b = _stage_b([_b_col(n, needs_c=True) for n in ("a", "b", "c")])
+
+        results = engine.run_stage_c(table_meta, _stage_a(), stage_b)
+
+        assert llm.invoke.call_count == 2
+        assert set(results) == {"a", "b", "c"}
+
+
+class TestStageCFromProfile:
+    def test_a_profiled_low_distinct_column_triggers_stage_c(self) -> None:
+        from datetime import datetime, timezone
+
+        from sema.engine.stage_utils import should_trigger_stage_c
+        from sema.models.assertions import Assertion, AssertionPredicate
+        from sema.pipeline.build_utils import _build_table_metadata
+
+        table_ref = "databricks://ws/cat/sch/patient"
+
+        def made(predicate: AssertionPredicate, payload: dict) -> Assertion:
+            return Assertion(
+                id=predicate.value, subject_ref=f"{table_ref}/gender", predicate=predicate,
+                payload=payload, source="test", confidence=1.0, run_id="run-1",
+                observed_at=datetime.now(timezone.utc),
+            )
+
+        meta = _build_table_metadata([
+            made(AssertionPredicate.COLUMN_EXISTS, {"data_type": "STRING"}),
+            made(AssertionPredicate.HAS_TOP_VALUES, {
+                "values": [{"value": "F"}, {"value": "M"}], "approx_distinct": 2,
+            }),
+        ], table_ref)
+
+        assert should_trigger_stage_c(_b_col("gender"), col_meta=meta["columns"][0])

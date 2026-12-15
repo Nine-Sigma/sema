@@ -1,6 +1,8 @@
 """Unit tests for the FK / join detector (Section 12)."""
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from sema.engine.join_detector import (
@@ -14,8 +16,11 @@ from sema.engine.join_detector import (
 from sema.engine.join_detector_utils import (
     enumerate_candidates_from_metadata,
     fk_name_root,
+    is_identifier_type,
     types_compatible,
 )
+from sema.engine.stage_utils import _STAGE_C_EXCLUDED_TYPES
+from sema.pipeline.orchestrate_utils import _prebuild_profiles_for_candidates
 from sema.models.assertions import AssertionPredicate
 from sema.models.extraction import ExtractedColumn
 
@@ -25,11 +30,14 @@ SCHEMA = "cbioportal_msk_chord_2024"
 CAT = "workspace"
 
 
-def _col(name: str, table: str, dtype: str = "STRING") -> ExtractedColumn:
+def _col(
+    name: str, table: str, dtype: str = "STRING", sem: str | None = None,
+) -> ExtractedColumn:
     return ExtractedColumn(
         name=name, table_name=table,
         catalog=CAT, schema=SCHEMA, data_type=dtype,
         ref=f"databricks://host/{CAT}/{SCHEMA}/{table}/{name}",
+        semantic_type=sem,
     )
 
 
@@ -341,7 +349,10 @@ class TestEqualNameNomination:
     """A pair named alike with no key suffix stands on data alone."""
 
     def setup_method(self):
-        self.cols = [_col("member_number", "member"), _col("member_number", "claim")]
+        self.cols = [
+            _col("member_number", "member", sem="identifier"),
+            _col("member_number", "claim", sem="patient identifier"),
+        ]
         self.referenced = (SCHEMA, "member", "member_number")
         self.referencing = (SCHEMA, "claim", "member_number")
 
@@ -372,10 +383,35 @@ class TestEqualNameNomination:
         assert self._detect({self.referenced: (4, 4), self.referencing: (4, 40)}, covered=5) == []
 
     def test_two_unique_columns_named_alike_join_nothing(self):
-        self.cols = [_col("id", "site", "BIGINT"), _col("id", "move", "BIGINT")]
+        self.cols = [
+            _col("id", "site", "BIGINT", "identifier"), _col("id", "move", "BIGINT", "identifier"),
+        ]
         profiles = {(SCHEMA, "site", "id"): (900, 900), (SCHEMA, "move", "id"): (900, 900)}
         assert self._detect(profiles, covered=5) == []
 
     def test_columns_of_no_key_type_are_not_proposed(self):
-        cols = [_col("score", "member", "DOUBLE"), _col("score", "claim", "DOUBLE")]
+        cols = [
+            _col("score", "member", "DOUBLE", "identifier"),
+            _col("score", "claim", "DOUBLE", "identifier"),
+        ]
         assert enumerate_candidates_from_metadata(cols) == []
+
+    def test_columns_the_semantic_stage_did_not_type_as_identifiers_are_not_proposed(self):
+        cols = [
+            _col("row_tag", "member", sem="identifier"),
+            _col("row_tag", "claim", sem="categorical"),
+            _col("status", "member"),
+            _col("status", "claim"),
+        ]
+        assert enumerate_candidates_from_metadata(cols) == []
+
+    def test_unproposed_columns_cost_no_warehouse_profile(self):
+        lookup = MagicMock(return_value=(10, 10))
+        cols = [_col("row_tag", "member", sem="categorical"), _col("row_tag", "claim")]
+        assert _prebuild_profiles_for_candidates(cols, lookup) == {}
+        lookup.assert_not_called()
+
+    def test_the_identifier_family_matches_every_identifier_type_stage_c_skips(self):
+        family = {t for t in _STAGE_C_EXCLUDED_TYPES if t.endswith("identifier")}
+        assert family and all(is_identifier_type(t) for t in family)
+        assert not any(is_identifier_type(t) for t in ("categorical", "temporal", "", None))

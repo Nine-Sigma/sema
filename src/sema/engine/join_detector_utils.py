@@ -148,11 +148,12 @@ def _candidates_within_schema(
 def _equal_name_candidates(
     fk_col: ExtractedColumn, cols: list[ExtractedColumn],
 ) -> list[FKCandidate]:
-    """Columns of other tables with the same normalized name, both of a key type."""
-    # shortcut: each such column costs one unbounded COUNT(DISTINCT) before data rejects it;
-    # cap or bound these profiles once a wide schema shares many names across tables.
+    """Columns of other tables with the same normalized name, both of a key type and both
+    typed identifiers by the semantic stage, so no other shared name is ever profiled."""
     key_types = _INTEGER_TYPES | _TEXT_TYPES
     if normalize_type(fk_col.data_type) not in key_types:
+        return []
+    if not is_identifier_type(fk_col.semantic_type):
         return []
     name = normalized_name(fk_col.name)
     return [
@@ -162,8 +163,14 @@ def _equal_name_candidates(
         and pk_col.table_name != fk_col.table_name
         and normalized_name(pk_col.name) == name
         and normalize_type(pk_col.data_type) in key_types
+        and is_identifier_type(pk_col.semantic_type)
         and types_compatible(pk_col.data_type, fk_col.data_type)
     ]
+
+
+def is_identifier_type(semantic_type: str | None) -> bool:
+    """`identifier` and its domain variants (`patient identifier`, `account identifier`)."""
+    return (semantic_type or "").strip().lower().endswith("identifier")
 
 
 def fk_candidate(

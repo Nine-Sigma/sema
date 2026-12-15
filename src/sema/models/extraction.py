@@ -30,6 +30,8 @@ class ExtractedColumn:
     nullable: bool = True
     comment: str | None = None
     ref: str | None = None
+    # The semantic stage's type for the column, when it is read back from the graph.
+    semantic_type: str | None = None
 
 
 @dataclass(frozen=True)
