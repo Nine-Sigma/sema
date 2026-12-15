@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -9,7 +10,7 @@ from typing import Any
 from databricks import sql as databricks_sql
 from databricks.sql import exc as databricks_exc
 
-from sema.connectors.base import Connector
+from sema.connectors.base import Connector, RowCapExceeded, StatementTimeout
 from sema.connectors.databricks_utils import (
     _make_table_ref,
     declared_keys_from_rows,
@@ -67,6 +68,34 @@ class DatabricksConnector(Connector):
         with self._connection.cursor() as cursor:
             cursor.execute(query)
             return cursor.fetchall(), cursor.description or []  # type: ignore[return-value]
+
+    def execute_query_with_columns(
+        self, query: str, *, max_rows: int | None = None, timeout_s: float | None = None,
+    ) -> tuple[list[str], list[tuple[Any, ...]]]:
+        """Run one read as written; past ``timeout_s`` the statement is cancelled."""
+        with self._connection.cursor() as cursor:
+            expired = threading.Event()
+
+            def cancel() -> None:
+                expired.set()
+                cursor.cancel()
+
+            timer = None if timeout_s is None else threading.Timer(timeout_s, cancel)
+            if timer is not None:
+                timer.start()
+            try:
+                cursor.execute(query)
+                rows = cursor.fetchall() if max_rows is None else cursor.fetchmany(max_rows + 1)
+            except Exception:  # the driver raises its own error for a cancelled statement
+                if expired.is_set():
+                    raise StatementTimeout(f"past {timeout_s} s") from None
+                raise
+            finally:
+                if timer is not None:
+                    timer.cancel()
+            if max_rows is not None and len(rows) > max_rows:
+                raise RowCapExceeded(f"more than {max_rows} rows")
+            return [d[0] for d in cursor.description or []], [tuple(row) for row in rows]
 
     def get_datasource_ref(self) -> tuple[str, str, str]:
         """Return (ref, platform, workspace) for this Databricks instance."""

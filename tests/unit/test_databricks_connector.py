@@ -1,10 +1,14 @@
+import threading
+
 import pytest
 from unittest.mock import MagicMock, patch, call
 from datetime import datetime, timezone
 
 pytestmark = pytest.mark.unit
 
+from sema.connectors.base import RowCapExceeded, StatementTimeout
 from sema.connectors.databricks import DatabricksConnector, TableWorkItem
+from sema.engine.warehouse_lookup import RelationEvidence
 from sema.models.assertions import AssertionPredicate
 from sema.models.config import DatabricksConfig, ProfilingConfig
 
@@ -473,3 +477,33 @@ class TestErrorHandling:
         # Only tbl2 has column assertions
         col_assertions = [a for a in assertions if a.predicate == AssertionPredicate.COLUMN_EXISTS]
         assert all("tbl2" in a.subject_ref for a in col_assertions)
+
+
+class TestExecuteQueryWithColumns:
+    def test_returns_column_names_and_rows(self, connector, mock_cursor):
+        mock_cursor.description = [("n",), ("label",)]
+        mock_cursor.fetchall.return_value = [(3, "a")]
+        assert connector.execute_query_with_columns("SELECT 1") == (["n", "label"], [(3, "a")])
+
+    def test_more_rows_than_the_cap_raise(self, connector, mock_cursor):
+        mock_cursor.fetchmany.return_value = [(1,), (2,), (3,)]
+        with pytest.raises(RowCapExceeded):
+            connector.execute_query_with_columns("SELECT 1", max_rows=2)
+
+    def test_a_statement_past_its_timeout_is_cancelled(self, connector, mock_cursor):
+        cancelled = threading.Event()
+        mock_cursor.cancel.side_effect = cancelled.set
+
+        def run(_query):
+            cancelled.wait(2)
+            raise RuntimeError("operation cancelled")
+
+        mock_cursor.execute.side_effect = run
+        with pytest.raises(StatementTimeout):
+            connector.execute_query_with_columns("SELECT 1", timeout_s=0.05)
+        assert cancelled.is_set()
+
+    def test_relation_counts_read_through_it(self, connector, mock_cursor):
+        mock_cursor.description = [("count",)]
+        mock_cursor.fetchall.return_value = [(7,)]
+        assert RelationEvidence(connector, "cat").rows(("s", "t")) == 7
