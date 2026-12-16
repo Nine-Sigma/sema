@@ -34,22 +34,14 @@ class CoreGeneration:
         if context.overflow:
             return {**record, "outcome": "context_overflow", "error_class": "context_overflow"}
         session = _Session(model, runtime, self.harness.workflow.validate_sql)
+        # The provider's own bound, so a budget above the product's is not cut at its bound.
+        chars = getattr(self.provider, "max_chars", None)
         consumer = NL2SQLConsumer(self.dialect, max_repairs=runtime.max_repairs,
-                                  **_prompt_budget(context))  # fmt: skip
+                                  **({} if chars is None else {"max_prompt_chars": chars}))
         plan = consumer.plan(ConsumerRequest(question.question, "plan"), self.provider.last_sco,
                              ConsumerDeps(llm=session, sql_runtime=session))  # fmt: skip
         return {**record, **_outcome(plan, session),
                 "latency_s": time.perf_counter() - started}  # fmt: skip
-
-
-def _prompt_budget(context: Any) -> dict[str, int]:
-    """The context's token budget in characters, at the characters per token the harness
-    measured on this context. An empty context keeps the consumer's default."""
-    if not context.tokens:
-        return {}
-    # shortcut: the bound covers the whole prompt, so a context within the frame's and the
-    # rules' length of its budget is cut; add their length if a receipt shows a cut.
-    return {"max_prompt_chars": context.budget * len(context.text) // context.tokens}
 
 
 class _Session:

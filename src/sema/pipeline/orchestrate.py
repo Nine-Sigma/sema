@@ -4,12 +4,7 @@ from typing import Any
 
 import click
 
-from sema.cli_factories import (
-    DatabricksProviderAuthError,
-    _get_embedder,
-    _get_llm,
-    _get_neo4j_driver,
-)
+from sema.cli_factories import _get_llm, _get_neo4j_driver
 from sema.log import logger
 from sema.models.config import (
     BuildConfig,
@@ -193,29 +188,9 @@ def _identity_client(llm_factory: Any) -> Any:
 
 
 def run_context(config: QueryConfig) -> dict[str, Any]:
-    """Run retrieval and produce an SCO."""
-    from sema.pipeline.retrieval import RetrievalEngine
-    from sema.pipeline.context import prune_to_sco
-
-    driver = _get_neo4j_driver(config.neo4j)
-    try:
-        embedder = _get_embedder(config.embedding)
-    except DatabricksProviderAuthError:
-        raise
-    except Exception:
-        embedder = None
-
-    engine = RetrievalEngine(
-        driver=driver,
-        embedder=embedder,
-        embedder_model_name=config.embedding.model,
-        hierarchy_anchor=config.hierarchy_anchor,
-    )
-    candidate_set = engine.retrieve(config.question)
-    sco = prune_to_sco(candidate_set, consumer=config.consumer)
-
-    driver.close()
-    return sco.model_dump(mode="json")
+    """Run retrieval and produce the SCO fitted to the query budget."""
+    sco: dict[str, Any] = _retrieve_context(config).model_dump(mode="json")
+    return sco
 
 
 def run_query(config: QueryConfig) -> dict[str, Any]:
@@ -224,13 +199,17 @@ def run_query(config: QueryConfig) -> dict[str, Any]:
     from sema.consumers.base import ConsumerDeps, ConsumerRequest
     from sema.runtimes.databricks import DatabricksRuntime
 
-    consumer = resolve_consumer(config.consumer)
+    consumer = resolve_consumer(config.consumer, dialect=config.query_sql_dialect,
+                                max_prompt_chars=config.query_max_chars)  # fmt: skip
     if config.operation not in consumer.capabilities:
         raise ValueError(
             f"Operation {config.operation!r} not supported by "
             f"{consumer.name!r}. "
             f"Supported: {sorted(consumer.capabilities)}"
         )
+    needs_runtime = config.operation in ("explain", "execute")
+    if needs_runtime:
+        _require_databricks_dialect(config)
 
     llm = _get_llm(config.llm)
     sco = _retrieve_context(config)
@@ -242,17 +221,13 @@ def run_query(config: QueryConfig) -> dict[str, Any]:
             f"{len(sco.join_paths)} joins"
         )
 
-    needs_runtime = config.operation in ("explain", "execute")
     runtime = (
         DatabricksRuntime(config.databricks)
         if needs_runtime else None
     )
 
     try:
-        request = ConsumerRequest(
-            question=config.question,
-            operation=config.operation,
-        )
+        request = ConsumerRequest(question=config.question, operation=config.operation)
         deps = ConsumerDeps(llm=llm, sql_runtime=runtime)
         result = consumer.run(request, sco, deps)
     finally:
@@ -277,3 +252,12 @@ def run_query(config: QueryConfig) -> dict[str, Any]:
         response["sco"] = sco.model_dump(mode="json")
 
     return response
+
+
+def _require_databricks_dialect(config: QueryConfig) -> None:
+    """`explain` and `execute` run on the Databricks runtime, the only one `sema query` has."""
+    if config.query_sql_dialect != "databricks":
+        raise ValueError(
+            f"Operation {config.operation!r} runs on the Databricks runtime only; "
+            f"query_sql_dialect is {config.query_sql_dialect!r}, not 'databricks'"
+        )

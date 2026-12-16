@@ -69,7 +69,7 @@ class NL2SQLConsumer:
     def __init__(
         self,
         dialect: str = "databricks",
-        max_prompt_chars: int = 12000,
+        max_prompt_chars: int = 64000,
         max_repairs: int = 2,
     ) -> None:
         self.dialect = dialect

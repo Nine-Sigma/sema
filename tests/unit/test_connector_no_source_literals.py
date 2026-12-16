@@ -61,11 +61,13 @@ UNIT_FILES = tuple(
         "pipeline/build.py",
         "pipeline/coded_columns.py",
         "pipeline/orchestrate.py",
+        "pipeline/orchestrate_utils.py",
         "pipeline/dedup_utils.py",
         "pipeline/retrieval.py",
         "pipeline/retrieval_utils.py",
         "pipeline/term_expansion_utils.py",
         "pipeline/context.py",
+        "pipeline/context_fit.py",
         "pipeline/context_utils.py",
         "pipeline/closure_utils.py",
         "pipeline/entity_identity_utils.py",
@@ -260,6 +262,10 @@ def baseline_drift(
 def test_the_scan_covers_every_file_the_unit_changes() -> None:
     missing = [str(path) for path in UNIT_FILES if not path.is_file()]
     assert not missing, f"renamed or removed, update the scanned set: {missing}"
+
+
+def test_the_core_context_fit_is_scanned() -> None:
+    assert SRC / "pipeline" / "context_fit.py" in UNIT_FILES
 
 
 def files_without_reader(roots: Iterable[Path] = LITERAL_ROOTS) -> list[Path]:

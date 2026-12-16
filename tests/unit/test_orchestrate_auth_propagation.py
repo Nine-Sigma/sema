@@ -26,9 +26,9 @@ class TestOrchestrateRunContextAuthPropagation:
         self, query_config,
     ):
         with patch(
-            "sema.pipeline.orchestrate._get_neo4j_driver",
+            "sema.pipeline.orchestrate_utils._get_neo4j_driver",
         ) as mock_driver, patch(
-            "sema.pipeline.orchestrate._get_embedder",
+            "sema.cli_factories._get_embedder",
             side_effect=DatabricksProviderAuthError("missing creds"),
         ):
             mock_driver.return_value = MagicMock()
@@ -41,14 +41,14 @@ class TestOrchestrateRunContextAuthPropagation:
             provider="openrouter", model="openai/text-embedding-ada-002",
         )
         with patch(
-            "sema.pipeline.orchestrate._get_neo4j_driver",
+            "sema.pipeline.orchestrate_utils._get_neo4j_driver",
         ) as mock_driver, patch(
-            "sema.pipeline.orchestrate._get_embedder",
+            "sema.cli_factories._get_embedder",
             side_effect=RuntimeError("network blip"),
         ), patch(
-            "sema.pipeline.retrieval.RetrievalEngine",
+            "sema.pipeline.orchestrate_utils.RetrievalEngine",
         ) as mock_engine_cls, patch(
-            "sema.pipeline.context.prune_to_sco",
+            "sema.pipeline.orchestrate_utils.fit_context",
             return_value=MagicMock(
                 model_dump=MagicMock(return_value={}),
             ),
@@ -90,7 +90,7 @@ class TestOrchestrateRetrieveContextAuthPropagation:
         ), patch(
             "sema.pipeline.orchestrate_utils.RetrievalEngine",
         ) as mock_engine_cls, patch(
-            "sema.pipeline.orchestrate_utils.prune_to_sco",
+            "sema.pipeline.orchestrate_utils.fit_context",
             return_value={},
         ):
             mock_driver.return_value = MagicMock()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sema.consumers.base import Consumer
@@ -16,8 +16,9 @@ def _build_registry() -> dict[str, type[Consumer]]:
     }
 
 
-def resolve_consumer(name: str) -> Consumer:
-    """Resolve a consumer by name. Raises ValueError for unknown names."""
+def resolve_consumer(name: str, **options: Any) -> Consumer:
+    """Resolve a consumer by name, built with `options`. Raises ValueError for unknown
+    names."""
     registry = _build_registry()
     cls = registry.get(name)
     if cls is None:
@@ -26,4 +27,4 @@ def resolve_consumer(name: str) -> Consumer:
             f"Unknown consumer: {name!r}. "
             f"Available: {available}"
         )
-    return cls()
+    return cls(**options)

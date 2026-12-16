@@ -32,7 +32,7 @@ from sema.models.config import (
     QueryConfig,
 )
 from sema.models.domain import DomainContext
-from sema.pipeline.context import prune_to_sco
+from sema.pipeline.context_fit import fit_context
 from sema.pipeline.retrieval import RetrievalEngine
 
 
@@ -376,7 +376,6 @@ def _prebuild_profiles_for_candidates(
 
 def _retrieve_context(config: QueryConfig) -> Any:
     driver = _get_neo4j_driver(config.neo4j)
-
     try:
         embedder = _factories._get_embedder(config.embedding)
     except DatabricksProviderAuthError:
@@ -391,8 +390,8 @@ def _retrieve_context(config: QueryConfig) -> Any:
         hierarchy_anchor=config.hierarchy_anchor,
     )
     candidate_set = engine.retrieve(config.question)
-    sco = prune_to_sco(candidate_set, consumer=config.consumer)
-
+    sco = fit_context(candidate_set, config.question, max_chars=config.query_max_chars,
+                      dialect=config.query_sql_dialect, consumer=config.consumer)  # fmt: skip
     driver.close()
     return sco
 

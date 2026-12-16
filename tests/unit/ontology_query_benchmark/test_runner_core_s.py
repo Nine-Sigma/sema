@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from sema.consumers.nl2sql.prompting import build_sql_prompt, render_sections
+from sema.pipeline import context_fit
 from showcase.ontology_query_benchmark import (
     core_generation,
     core_s_provider,
@@ -48,7 +49,7 @@ def _dialects(monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[str, set
         return prompt(sco, question, dialect, **kwargs)
 
     monkeypatch.setattr(core_s_provider, "render_sections", render_spy)
-    monkeypatch.setattr(core_s_provider, "build_sql_prompt", prompt_spy)
+    monkeypatch.setattr(context_fit, "build_sql_prompt", prompt_spy)
     made = core_s_provider.CoreSContextProvider(MagicMock(), **options)
     made.engine._run_query = crates().run_query  # type: ignore[method-assign]
     return made(QUESTION, never).text, seen
@@ -57,7 +58,7 @@ def _dialects(monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[str, set
 def _cut_budget(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """A budget at half the unfitted text, so the fit bisects the value lists."""
     unfitted, _ = _dialects(monkeypatch)
-    return {"budget_tokens": estimate(unfitted) // 2, "estimate_tokens": estimate}
+    return {"budget_tokens": estimate(unfitted) // 2}
 
 
 def test_the_default_dialect_keeps_the_duckdb_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -155,7 +156,7 @@ def test_s_core_runs_the_core_provider_in_the_sidecar_dialect_with_its_question_
     options = provider.options
     assert options["embedder"] is live.embedder and options["budget_tokens"] == 2500
     assert options["dialect"] == "databricks"
-    assert options["estimate_tokens"].__name__ == "estimate_tokens"
+    assert "estimate_tokens" not in options
     loop = call["run_question"]["S"].__self__
     assert isinstance(loop, _Generation)
     assert loop.provider is provider and loop.dialect == "databricks"
