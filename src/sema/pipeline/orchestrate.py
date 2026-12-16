@@ -4,8 +4,7 @@ from typing import Any
 
 import click
 
-# _get_embedder stays importable here: tests patch it on this module.
-from sema.cli_factories import _get_embedder, _get_llm, _get_neo4j_driver  # noqa: F401
+from sema.cli_factories import _get_llm, _get_neo4j_driver
 from sema.log import logger
 from sema.models.config import (
     BuildConfig,

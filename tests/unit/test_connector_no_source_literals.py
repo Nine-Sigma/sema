@@ -61,6 +61,7 @@ UNIT_FILES = tuple(
         "pipeline/build.py",
         "pipeline/coded_columns.py",
         "pipeline/orchestrate.py",
+        "pipeline/orchestrate_utils.py",
         "pipeline/dedup_utils.py",
         "pipeline/retrieval.py",
         "pipeline/retrieval_utils.py",
