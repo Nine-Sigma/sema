@@ -74,6 +74,7 @@ UNIT_FILES = tuple(
         "pipeline/value_budget.py",
         "models/context.py",
         "consumers/nl2sql/consumer.py",
+        "consumers/nl2sql/sql_rules.py",
         "consumers/nl2sql/prompting.py",
         "consumers/nl2sql/anchor_member_utils.py",
         "consumers/nl2sql/validation.py",
