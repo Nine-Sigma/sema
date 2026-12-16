@@ -255,7 +255,7 @@ class TestQueryEmbeddingConfig:
             mock_retrieval_engine.retrieve.return_value = {}
 
             with patch("sema.pipeline.orchestrate_utils.RetrievalEngine", return_value=mock_retrieval_engine), \
-                 patch("sema.pipeline.orchestrate_utils.prune_to_sco", return_value={}):
+                 patch("sema.pipeline.orchestrate_utils.fit_context", return_value={}):
                 _retrieve_context(config)
 
             mock_get_embedder.assert_called_once_with(config.embedding)

@@ -124,4 +124,4 @@ def test_the_repair_count_is_the_callers() -> None:
 def test_the_defaults_stay() -> None:
     consumer = NL2SQLConsumer()
     assert (consumer.dialect, consumer.max_prompt_chars, consumer.max_repairs) == (
-        "databricks", 12000, 2)
+        "databricks", 64000, 2)

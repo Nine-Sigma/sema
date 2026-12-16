@@ -66,6 +66,7 @@ UNIT_FILES = tuple(
         "pipeline/retrieval_utils.py",
         "pipeline/term_expansion_utils.py",
         "pipeline/context.py",
+        "pipeline/context_fit.py",
         "pipeline/context_utils.py",
         "pipeline/closure_utils.py",
         "pipeline/entity_identity_utils.py",
