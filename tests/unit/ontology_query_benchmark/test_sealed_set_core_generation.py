@@ -110,13 +110,13 @@ OK_ROWS = (True, ("n",), ((3,),))
 
 
 def _ask(harness: SimpleNamespace, mp: pytest.MonkeyPatch, model: Any, executor: Any, *,
-         sco: SemanticContextObject | None = None,
-         budget: int = 12000) -> dict[str, Any]:  # fmt: skip
+         sco: SemanticContextObject | None = None, budget: int = 12000,
+         **rules: Any) -> dict[str, Any]:  # fmt: skip
     provider = _provider(sco or _shop_sco(), mp)
     policy = harness.models.ColumnPolicy(denied=(DENIED,))
     runtime = harness.workflow.ArmRuntime(
         "S", ru.SArmContext(harness, provider, budget, policy.is_denied), executor, policy,
-        (), 1000, 2, 1.0)
+        (), 1000, 2, 1.0, **rules)
     question = harness.models.Question("Q1", "count", "How many customers?", "table", None)
     core = CoreGeneration(harness, provider, "duckdb")
     return core.run_question(question, runtime, model, rep=1)
@@ -162,8 +162,13 @@ def test_arm_s_statements_come_from_the_core_plan_and_score_as_they_deserve(
         qid: ("correct" if reply["S"].strict else "wrong", reply["S"].strict,
               reply["S"].order_free, reply["S"].sql, 1, 1)
         for qid, reply in ARM_REPLIES.items()}
-    assert all(len(call) == 1 and "You are a SQL expert" in call[0]["content"]
-               for call in model.calls)
+    assert [[m["role"] for m in call] for call in model.calls] == [
+        ["system", "user"]] * len(model.calls)
+    from sema.consumers.nl2sql.sql_rules import generic_sql_rules
+
+    system = "SQL rules:\n" + "\n".join(f"- {r}" for r in generic_sql_rules())
+    assert all(len(call) == 2 and call[0] == {"role": "system", "content": system}
+               and "You are a SQL expert" in call[1]["content"] for call in model.calls)
 
 
 def test_a_denied_column_never_reaches_the_core_prompt(
@@ -296,6 +301,33 @@ def test_a_context_within_the_token_budget_reaches_the_model_whole(
         for t in range(20)])
     model = _model(harness, "SELECT count(*) AS n FROM shop.relation_0")
     _ask(harness, monkeypatch, model, Executions(harness, OK_ROWS), sco=wide, budget=12000)
-    [prompt] = _prompts(model)
+    [call] = model.calls
+    [prompt] = [m["content"] for m in call if m["role"] == "user"]
     whole = build_sql_prompt(wide, "How many customers?", dialect="duckdb", max_chars=10**9)
     assert len(whole) > 12000 and prompt == whole
+
+def test_the_harness_rules_and_checks_reach_the_core_loop(
+    harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(harness.workflow, "empty_result",
+                        lambda rows: all(v == 0 for row in rows for v in row), raising=False)
+    monkeypatch.setattr(harness.workflow, "EMPTY_RESULT_MESSAGE", "came back empty",
+                        raising=False)  # fmt: skip
+    model = _model(harness, COUNT, COUNT)
+    executor = Executions(harness, (True, ("n",), ((0,),)), OK_ROWS)
+    record = _ask(harness, monkeypatch, model, executor,
+                  conventions=("A shopper is one loyalty card.",),
+                  sql_rules=("Filter after the window.",), sql_checks=("empty_result",))
+    first = model.calls[0]
+    assert [m["role"] for m in first] == ["system", "user"]
+    from sema.consumers.nl2sql.sql_rules import generic_sql_rules
+
+    rules = (*generic_sql_rules(), "Filter after the window.")
+    assert first[0] == {"role": "system", "content": "SQL rules:\n" + "\n".join(
+        f"- {r}" for r in rules)}
+    user = first[1]["content"]
+    assert user.index("- A shopper is one loyalty card.") < user.rindex("\nQuestion: ")
+    assert model.calls[1][0] == first[0]
+    assert "came back empty" in _prompts(model)[1]
+    assert [a["error_class"] for a in record["attempts"]] == ["empty_result", None]
+    assert (record["outcome"], record["repairs"], record["answer"]) == ("wrong", 1, [[3]])
