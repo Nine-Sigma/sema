@@ -419,6 +419,16 @@ class SemanticEngine:
             return {}
 
         results: dict[str, StageCResult] = {}
+        for i in range(0, len(prompt_input), self._column_batch_size):
+            chunk = prompt_input[i:i + self._column_batch_size]
+            results.update(self._run_stage_c_batch(chunk, stage_a, table_ref))
+        return results
+
+    def _run_stage_c_batch(
+        self, prompt_input: list[dict[str, Any]], stage_a: StageAResult, table_ref: str,
+    ) -> dict[str, StageCResult]:
+        """One batched Stage C call; on failure, one call per column of the batch."""
+        results: dict[str, StageCResult] = {}
         prompt = build_stage_c_prompt(
             prompt_input, stage_a,
             domain_context=self._domain_context,
@@ -465,6 +475,12 @@ class SemanticEngine:
         self._finalize_attempt(attempt, parsed_ok=True)
         for cr in batch_result.columns:
             results[cr.column] = cr
+        missing = {entry["column"] for entry in prompt_input} - set(results)
+        if missing:
+            logger.warning(
+                f"Stage C returned nothing for {len(missing)} of {len(prompt_input)} columns "
+                f"in {table_ref}"
+            )
         return results
 
     def interpret_table_staged(

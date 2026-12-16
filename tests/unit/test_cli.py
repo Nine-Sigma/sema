@@ -271,7 +271,6 @@ class TestConfigLoading:
 class TestRunBuildCharacterization:
     """Characterization tests capturing current behavior of run_build."""
 
-    @patch("sema.pipeline.orchestrate._get_embedder")
     @patch("sema.pipeline.orchestrate._get_llm")
     @patch("sema.pipeline.orchestrate._get_neo4j_driver")
     @patch("sema.connectors.databricks.sql_connect")
@@ -280,7 +279,6 @@ class TestRunBuildCharacterization:
         mock_sql_connect,
         mock_get_neo4j,
         mock_get_llm,
-        mock_get_embedder,
     ):
         from sema.connectors.databricks import TableWorkItem
         from sema.pipeline.build import TableResult
@@ -294,9 +292,6 @@ class TestRunBuildCharacterization:
 
         # Mock LLM
         mock_get_llm.return_value = MagicMock()
-
-        # Mock embedder (raise so it skips embedding step)
-        mock_get_embedder.side_effect = Exception("no embedder configured")
 
         work_items = [
             TableWorkItem(catalog="cdm", schema="clinical", table_name="patients", fqn="databricks://ws/cdm/clinical/patients"),

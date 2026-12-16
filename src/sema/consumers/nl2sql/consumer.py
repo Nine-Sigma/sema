@@ -21,6 +21,8 @@ from sema.consumers.nl2sql.current_relations import (
     inline,
 )
 from sema.consumers.nl2sql.join_completeness import missing_join_predicates
+from sema.consumers.nl2sql.sql_rules import sql_messages
+from sema.llm_client_utils import reply_text
 from sema.models.context import SemanticContextObject
 
 
@@ -68,12 +70,16 @@ class NL2SQLConsumer:
     def __init__(
         self,
         dialect: str = "databricks",
-        max_prompt_chars: int = 12000,
+        max_prompt_chars: int = 64000,
         max_repairs: int = 2,
+        conventions: tuple[str, ...] = (),
+        sql_rules: tuple[str, ...] = (),
     ) -> None:
         self.dialect = dialect
         self.max_prompt_chars = max_prompt_chars
         self.max_repairs = max_repairs
+        self.conventions = conventions
+        self.sql_rules = sql_rules
 
     def context_profile(self) -> ContextProfile:
         return ContextProfile()
@@ -179,7 +185,8 @@ class NL2SQLConsumer:
         )
 
         try:
-            response = deps.llm.invoke(prompt)  # type: ignore[union-attr]
+            messages = sql_messages(prompt, self.conventions, self.sql_rules)
+            response = deps.llm.invoke(messages)  # type: ignore[union-attr]
         except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
             return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
         written = _extract_sql(response)
@@ -256,10 +263,6 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
 
 def _extract_sql(response: Any) -> str:
     """The reply's first fenced block, without its language tag; else the reply as written."""
-    raw = (
-        response.content
-        if hasattr(response, "content")
-        else str(response)
-    ).strip()
+    raw = reply_text(response).strip()
     fenced = re.search(r"```(?:\w*[ \t]*\n|sql\b)?(.*?)```", raw, re.DOTALL | re.IGNORECASE)
     return (fenced.group(1) if fenced else raw).strip()

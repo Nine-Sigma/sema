@@ -97,7 +97,7 @@ def test_the_hint_is_given_once_and_the_resent_statement_is_accepted() -> None:
 
     assert [a.step for a in plan.history] == ["join", None]
     assert (plan.valid, plan.sql) == (True, K_ONLY)
-    assert MISSING in str(llm.invoke.call_args_list[1].args[0])
+    assert MISSING in "\n".join(m["content"] for m in llm.invoke.call_args_list[1].args[0])
 
 
 def test_no_hint_is_given_when_no_repair_remains() -> None:

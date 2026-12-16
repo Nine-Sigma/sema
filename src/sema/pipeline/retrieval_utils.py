@@ -113,8 +113,6 @@ def _expand_values(
     values: list[dict[str, Any]] = []
     for r in physical:
         for col in r.get("columns", []):
-            if col.get("semantic_type") != "categorical":
-                continue
             col_name = col.get("column", "")
             table_name = r.get("table_name", "")
             if not col_name or not table_name:

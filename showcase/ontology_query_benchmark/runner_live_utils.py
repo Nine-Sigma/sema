@@ -214,7 +214,6 @@ def _core_s_provider(neo4j_uri: str, frozen: Path, profile: Profile, harness: Si
     with sema_live.neo4j_driver(neo4j_uri) as driver:
         yield CoreSContextProvider(driver, embedder=sema_live.embedder(workspace, profile.routing),
                                    budget_tokens=config.budget_tokens,
-                                   estimate_tokens=harness.context.estimate_tokens,
                                    dialect=dialect)  # fmt: skip
 
 

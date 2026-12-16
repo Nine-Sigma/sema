@@ -139,6 +139,7 @@ class EmbeddingConfig(BaseSettings):
 
 class ProfilingConfig(BaseSettings):
     categorical_threshold: int = 500
+    observed_value_bound: int = 50
     top_k_values: int = 100
     sample_rows: int = 5
     max_sample_values: int = 5
@@ -295,8 +296,15 @@ class QueryConfig(BaseSettings):
     verbose: bool = False
     session_id: str | None = None
     hierarchy_anchor: HierarchyAnchorConfig = Field(default_factory=HierarchyAnchorConfig)
+    # The whole prompt's budget in tokens, for the fit and the consumer.
+    query_budget_tokens: int = 16000
+    query_sql_dialect: str = "databricks"
 
     neo4j: Neo4jConfig = Field(default_factory=Neo4jConfig)
     databricks: DatabricksConfig = Field(default_factory=DatabricksConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig)
+
+    @property
+    def query_max_chars(self) -> int:
+        return self.query_budget_tokens * 4

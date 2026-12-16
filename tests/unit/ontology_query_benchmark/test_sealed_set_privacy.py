@@ -160,7 +160,7 @@ def test_main_gives_arm_s_the_core_path_provider(
     assert not isinstance(provider, SContextProvider)
 
 
-def test_main_gives_the_provider_the_profiles_budget_and_the_harness_estimator(
+def test_main_gives_the_provider_the_profiles_budget(
     frozen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     profile_path = materialize(tmp_path / "sealed_set", frozen)
@@ -179,7 +179,7 @@ def test_main_gives_the_provider_the_profiles_budget_and_the_harness_estimator(
     provider = seen["s_provider"]
     budget = module.load_sealed_profile(profile_path).knobs.budget_tokens
     assert budget and provider.budget_tokens == budget
-    assert provider.estimate_tokens is loaded[0].context.estimate_tokens
+    assert loaded and provider.max_chars == budget * 4
 
 
 def test_found_values_are_normalized_by_the_writers_rule_before_scoring(

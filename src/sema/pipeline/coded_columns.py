@@ -74,6 +74,7 @@ from sema.models.config import BuildConfig
 from sema.models.extraction import ExtractedColumn
 from sema.models.physical_key import CanonicalRef
 from sema.pipeline.dictionary_import_utils import Dictionary, read_dictionary
+from sema.pipeline.observed_values import write_observed_value_sets
 
 _VERIFIED_TERM_CONFIDENCE = 0.95
 
@@ -120,8 +121,15 @@ def run_coded_columns(
     for schema, columns in by_schema.items():
         run = _Run(loader, values, dictionary, columns, by_ref, run_id, schema)
         stated = [(domain, c) for domain, c in placed if c.schema == schema]
-        for column, candidates in _candidates(run, profiles, bound, stated).items():
-            _bind(run, column, candidates)
+        decided = {
+            column for column, candidates in _candidates(run, profiles, bound, stated).items()
+            if _bind(run, column, candidates)
+        }
+        observed = write_observed_value_sets(
+            loader, values, [c for c in columns if c.ref not in decided], profiles,
+            config.profiling.observed_value_bound, schema,
+        )
+        logger.info(f"Observed value sets: {observed} columns in {schema}")
         joins[schema] = run.joins
     return joins
 
@@ -268,12 +276,13 @@ def _listed(run: _Run, source: CodeSource) -> dict[str, str | None] | None:
     return None if counts is None else {code: None for code in counts if code is not None}
 
 
-def _bind(run: _Run, column_ref: str, candidates: list[Candidate]) -> None:
+def _bind(run: _Run, column_ref: str, candidates: list[Candidate]) -> bool:
+    """Write the column's bindings; return whether any binding decided it."""
     column = candidates[0].column
     counts = run.values.counts(column_key(column))
     if counts is None:
         logger.warning(f"No value counts for {column_ref}; its value set is not decided")
-        return
+        return False
     listed = {c.source.ref: _listed(run, c.source) for c in candidates}
     scored = [
         (c, containment(counts, codes)) for c in candidates
@@ -283,12 +292,14 @@ def _bind(run: _Run, column_ref: str, candidates: list[Candidate]) -> None:
         (c.source.key, codes) for c, measured in scored
         if c.source.key is not None and measured.holds and (codes := listed[c.source.ref])
     ]
-    for binding in decide(scored):
+    bindings = list(decide(scored))
+    for binding in bindings:
         for assertion in binding_assertions(binding, run.run_id, run.schema):
             run.loader.store_assertion(assertion, source_schema=run.schema)
         if binding.linked:
             codes = listed[binding.candidate.source.ref] or {}
             _link(run, binding, counts, codes, loaded_relation(codes, relations))
+    return bool(bindings)
 
 
 def _link(

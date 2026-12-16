@@ -33,42 +33,40 @@ class CoreGeneration:
                   "attempts": []}  # fmt: skip
         if context.overflow:
             return {**record, "outcome": "context_overflow", "error_class": "context_overflow"}
-        session = _Session(model, runtime, self.harness.workflow.validate_sql)
+        session = _Session(model, runtime, self.harness.workflow)
+        # The provider's own bound, so a budget above the product's is not cut at its bound.
+        chars = getattr(self.provider, "max_chars", None)
         consumer = NL2SQLConsumer(self.dialect, max_repairs=runtime.max_repairs,
-                                  **_prompt_budget(context))  # fmt: skip
+                                  conventions=tuple(getattr(runtime, "conventions", ())),
+                                  sql_rules=tuple(getattr(runtime, "sql_rules", ())),
+                                  **({} if chars is None else {"max_prompt_chars": chars}))
         plan = consumer.plan(ConsumerRequest(question.question, "plan"), self.provider.last_sco,
                              ConsumerDeps(llm=session, sql_runtime=session))  # fmt: skip
         return {**record, **_outcome(plan, session),
                 "latency_s": time.perf_counter() - started}  # fmt: skip
 
 
-def _prompt_budget(context: Any) -> dict[str, int]:
-    """The context's token budget in characters, at the characters per token the harness
-    measured on this context. An empty context keeps the consumer's default."""
-    if not context.tokens:
-        return {}
-    # shortcut: the bound covers the whole prompt, so a context within the frame's and the
-    # rules' length of its budget is cut; add their length if a receipt shows a cut.
-    return {"max_prompt_chars": context.budget * len(context.text) // context.tokens}
-
-
 class _Session:
     """One question's model and gated executor as the consumer's `llm` and `sql_runtime`:
     of the runtime protocol, only the dry run, the one call `plan()` makes."""
 
-    def __init__(self, model: Any, runtime: Any, validate_sql: Any) -> None:
-        self.model, self.runtime, self.validate_sql = model, runtime, validate_sql
+    def __init__(self, model: Any, runtime: Any, workflow: Any) -> None:
+        self.model, self.runtime, self.workflow = model, runtime, workflow
+        self.validate_sql = workflow.validate_sql
+        self.calls = 0
+        self.fired: set[str] = set()
         self.failure: Exception | None = None
         self.execution: Any = None
         self.ran: str | None = None
         self.refusals: list[str] = []
 
-    def invoke(self, prompt: str) -> str:
+    def invoke(self, messages: list[dict[str, str]]) -> str:
         # A model failure ends the question, as in the harness: no second paid call.
         if self.failure is not None:
             raise self.failure
+        self.calls += 1
         try:
-            return str(self.model.complete([{"role": "user", "content": prompt}]).text)
+            return str(self.model.complete(messages).text)
         except Exception as exc:  # noqa: BLE001 - kept, then raised to the consumer
             self.failure = exc
             raise
@@ -84,6 +82,10 @@ class _Session:
                                  row_limit=runtime.row_limit)  # fmt: skip
         if not gate.ok:
             raise self._refusal(gate.error_class, gate.message)
+        column = self._armed("window_filter") and self.workflow.window_filter(gate.sql)
+        if column:
+            raise self._fire("window_filter",
+                             self.workflow.WINDOW_FILTER_MESSAGE.format(column=column))
         self.ran = gate.sql
         self.execution = runtime.executor.execute(gate.sql, runtime.row_limit)
         if not self.execution.ok:
@@ -95,7 +97,19 @@ class _Session:
         if leaked:
             raise self._refusal("identifier_output", f"result column '{leaked[0]}' is an "
                                 "identifier; return aggregates only")  # fmt: skip
+        if self._armed("empty_result") and self.workflow.empty_result(self.execution.rows):
+            raise self._fire("empty_result", self.workflow.EMPTY_RESULT_MESSAGE)
         return ""
+
+    def _armed(self, check: str) -> bool:
+        """The harness's rule: each check fires at most once, and only while a repair is
+        left to answer it."""
+        return (check in self.runtime.sql_checks and check not in self.fired
+                and self.calls <= self.runtime.max_repairs)  # fmt: skip
+
+    def _fire(self, check: str, message: str) -> RuntimeError:
+        self.fired.add(check)
+        return self._refusal(check, message)
 
     def _refusal(self, error_class: str | None, message: str | None) -> RuntimeError:
         self.refusals.append(error_class or "validation_error")

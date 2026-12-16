@@ -5,6 +5,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+from sema.llm_client_utils import reply_text
 from sema.models.assertions import (
     Assertion,
     AssertionPredicate,
@@ -108,12 +109,7 @@ def detect_by_llm_legacy(
     try:
         prompt = _build_vocab_prompt(values, context)
         response = engine._llm.invoke(prompt)
-        content = (
-            response.content
-            if hasattr(response, "content")
-            else str(response)
-        )
-        content = _strip_markdown_fences(content)
+        content = _strip_markdown_fences(reply_text(response))
         result = json.loads(content)
         if result.get("vocabulary"):
             confidence = compute_vocab_confidence(
@@ -251,12 +247,7 @@ def expand_via_llm(
             labels = [t["label"] for t in terms[:20]]
             prompt = _alias_expand_prompt(labels)
             response = engine._llm.invoke(prompt)
-            content = (
-                response.content
-                if hasattr(response, "content")
-                else str(response)
-            )
-            result = json.loads(content)
+            result = json.loads(reply_text(response))
             return [
                 {"term": item.get("term", ""), "synonyms": item.get("synonyms", [])}
                 for item in result.get("synonyms", [])

@@ -34,7 +34,7 @@ def _plan(llm: MagicMock, runtime: Any = None, operation: str = "plan",
 
 
 def _prompt(llm: MagicMock, call: int) -> str:
-    return str(llm.invoke.call_args_list[call].args[0])
+    return "\n".join(m["content"] for m in llm.invoke.call_args_list[call].args[0])
 
 
 def test_a_repair_prompt_holds_the_refused_statement_and_its_errors() -> None:
@@ -124,4 +124,4 @@ def test_the_repair_count_is_the_callers() -> None:
 def test_the_defaults_stay() -> None:
     consumer = NL2SQLConsumer()
     assert (consumer.dialect, consumer.max_prompt_chars, consumer.max_repairs) == (
-        "databricks", 12000, 2)
+        "databricks", 64000, 2)

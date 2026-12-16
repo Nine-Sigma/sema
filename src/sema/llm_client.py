@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sema.llm_client_utils import (
     approx_tokens,
+    reply_text,
     normalize_keys,
     resolve_structured_support,
     try_usage_tokens,
@@ -405,11 +406,13 @@ class LLMClient:
                 step_errors.append(("simplified_prompt", e))
                 logger.debug(f"Simplified prompt failed for {table_ref}: {e}")
 
-        raise LLMStageError(
+        error = LLMStageError(
             table_ref=table_ref,
             stage_name=stage_name,
             step_errors=step_errors,
         )
+        logger.warning(str(error))
+        raise error
 
     def _invoke_structured(self, prompt: str, schema: type[T]) -> T:
         """Run native structured output and capture raw response for stats.
@@ -451,7 +454,7 @@ class LLMClient:
     def _raw_invoke(self, prompt: str) -> str:
         response = self._llm.invoke(prompt)
         self._last_response = response
-        return response.content if hasattr(response, "content") else str(response)
+        return reply_text(response)
 
     def _invoke_with_retry(self, fn: Callable[..., Any], step_name: str = "") -> Any:
         last_error: Exception | None = None
