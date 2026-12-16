@@ -262,6 +262,10 @@ def test_the_scan_covers_every_file_the_unit_changes() -> None:
     assert not missing, f"renamed or removed, update the scanned set: {missing}"
 
 
+def test_the_core_context_fit_is_scanned() -> None:
+    assert SRC / "pipeline" / "context_fit.py" in UNIT_FILES
+
+
 def files_without_reader(roots: Iterable[Path] = LITERAL_ROOTS) -> list[Path]:
     known = TABULAR_SUFFIXES + STRUCTURED_SUFFIXES + DATABASE_SUFFIXES + UNREAD_SUFFIXES
     return [path for path in literal_files(roots) if path.suffix.lower() not in known]
