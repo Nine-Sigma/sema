@@ -57,3 +57,15 @@ def test_fetch_columns_returns_empty_list_when_no_results():
     loader = MagicMock()
     loader._run_read.return_value = []
     assert fetch_columns_by_schema(loader, "empty_schema") == []
+
+
+def test_fetch_columns_carries_the_semantic_type_of_the_column():
+    loader = MagicMock()
+    loader._run_read.return_value = [
+        {"name": "member_number", "table_name": "member", "catalog": "c",
+         "schema_name": "s", "data_type": "string", "semantic_type": "identifier"},
+        {"name": "note", "table_name": "member", "catalog": "c",
+         "schema_name": "s", "data_type": "string"},
+    ]
+    cols = fetch_columns_by_schema(loader, "s")
+    assert [c.semantic_type for c in cols] == ["identifier", None]

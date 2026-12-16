@@ -59,8 +59,14 @@ class CoreSContextProvider:
             budget, estimate = self.budget_tokens, self.estimate_tokens
 
             def fits(pruned: SemanticContextObject) -> bool:
-                return _overshoot(without_denied(pruned, is_denied), question, budget,
-                                  estimate, self.frame, self.dialect) <= 0  # fmt: skip
+                # Value lists are fitted before a table is left out: a table outranks values.
+                post_deny = without_denied(pruned, is_denied)
+                if _overshoot(fit_values(post_deny, 0), question, budget, estimate, self.frame,
+                              self.dialect) > 0:
+                    return False  # no value budget can fit these tables
+                kept = fitted(post_deny, question, budget, estimate, self.frame, self.dialect)
+                return _overshoot(kept, question, budget, estimate, self.frame,
+                                  self.dialect) <= 0  # fmt: skip
 
             sco = without_denied(prune_to_sco(found, fits=fits), is_denied)
             sco = fitted(sco, question, budget, estimate, self.frame, self.dialect)

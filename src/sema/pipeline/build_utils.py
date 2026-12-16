@@ -79,6 +79,7 @@ def _build_table_metadata(
             for col in meta["columns"]:
                 if col["name"] == col_name:
                     col["top_values"] = a.payload.get("values", [])
+                    col["distinct_count"] = a.payload.get("approx_distinct")
         elif a.predicate == AssertionPredicate.HAS_SAMPLE_ROWS:
             meta["sample_rows"] = a.payload.get("rows", [])
 
