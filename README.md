@@ -1,7 +1,7 @@
 <h1 align="center">Sema</h1>
 
 <p align="center">
-  <strong>A semantic layer that connects your ontology to your warehouse</strong>
+  <strong>The open-source semantic layer that connects your ontologies to your warehouse — automatically</strong>
 </p>
 
 <p align="center">
@@ -9,109 +9,84 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-2196F3.svg" alt="License: Apache 2.0" /></a>
+  <img src="https://img.shields.io/badge/Python-3.12+-1A3A5C.svg" alt="Python 3.12+" />
+  <img src="https://img.shields.io/badge/Graph-Neo4j_5.26+-142D4C.svg" alt="Neo4j 5.26+" />
+  <img src="https://img.shields.io/badge/Warehouses-Databricks_|_Postgres_|_DuckDB-0B1D33.svg" alt="Warehouses" />
+</p>
+
+<p align="center">
   <img src="assets/sema-banner.png" alt="Sema" width="100%" />
 </p>
 
-Your warehouse knows its tables and columns. It doesn't know what they mean: which column holds a diagnosis code, which code list it draws from, how two tables join, or what one row stands for.
+---
 
-Sema works that out. Give it your warehouse and whatever metadata you have, such as a data dictionary, an ontology, a code list or a DDL file. Sema builds a knowledge graph that ties the meaning to the physical data. Agents, NL2SQL and other tools then ask the graph for the context they need to answer a question.
+Data warehouses know their tables and columns — not what they mean. Without a shared semantic layer, AI agents guess joins, miss concept hierarchies, miscount entity grain, and silently return wrong numbers.
 
-Sema works in any domain. Nothing in the core is specific to healthcare, finance or real estate.
+**Sema** solves this automatically. Point it at your warehouse and whatever metadata you already have (ontologies, data dictionaries, code lists, or DDL). Sema verifies every relationship against live data, builds a curated **Neo4j knowledge graph** with full provenance, and ships with **GraphRAG** and **NL2SQL agents** built in — under **Apache 2.0**, with zero vendor or LLM lock-in.
 
-## How it works
+## Why Sema?
 
+| Capability | Direct SQL / BI Spaces | Commercial Ontology Tools | Sema (Open Source) |
+|---|---|---|---|
+| **Ontology & Metadata Setup** | Manual text rules per space | Manual modeling & curation per data product | **Automated ingestion** + live data verification |
+| **Built-In AI Stack** | Prompting over raw tables | SQL virtualization only | **GraphRAG (Neo4j) + NL2SQL agents built in** |
+| **Beyond Q&A** | Querying only | Querying only | **Also automates source-to-target schema fitting** |
+| **Governance & Auditability** | Siloed prompt instructions | Proprietary metadata store | **Full assertion provenance & evidence tiers** |
+| **Ownership & Portability** | Platform-bound | Commercial license & lock-in | **Apache 2.0 · Model- & warehouse-agnostic** |
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A["Your Metadata (Ontologies, Dictionaries, DDL)"] --> C
+    B["Your Warehouse (Databricks, Postgres, DuckDB)"] --> C
+    C["Sema Core (Automated Ingestion + Data Verification)"] --> D["Curated Neo4j Graph (GraphRAG + Provenance)"]
+    D --> E["AI Agents & Built-In NL2SQL"]
+    D --> F["BI & Warehouse Assistants"]
+    D --> G["Target-Model Mapping & Fitting"]
 ```
-your ontology / dictionary ──► ingest ──► review ──┐
-                                                   ├──► build ──► Neo4j graph ──► context / query
-your warehouse ────────────────────────────────────┘
-```
 
-- **Ingest.** Sema reads your metadata in whatever shape it comes in and proposes a spec: which columns are codes, labels and keys, and how relations join. Where it can't decide, it asks you.
-- **Build.** Sema reads the warehouse, checks the spec against the real data, adds what the data shows (keys, joins, code lists, entity grain), and writes the graph to Neo4j.
-- **Retrieve.** For each question, Sema returns the slice of the graph that matters: tables, columns, joins and the exact values to filter on.
+1. **Ingest automatically** — Reads CSV/Excel dictionaries, OWL/OBO/SKOS ontologies, OMOP Athena bundles, DDL, and warehouse schemas; surfaces only genuine ambiguities.
+2. **Verify against live data** — Profiles real warehouse tables to prove keys, joins, code lists, and entity grain before writing them to the graph. Drops assumptions the data contradicts.
+3. **Serve every consumer once** — Retrieves a compact, question-specific slice of the Neo4j graph (tables, verified joins, governed filter values, grain rules) for any agent, SQL consumer, or target model.
 
-Every fact in the graph records where it came from and how well it was verified. You can review, pin or reject any fact.
+## Built-In Capabilities
 
-## Quickstart
+- **Automated Ontology & Dictionary Ingestion:** Bring existing domain dictionaries and standard vocabularies instead of hand-authoring semantic views from scratch.
+- **Data-Verified Neo4j GraphRAG:** Hybrid vector, lexical, and graph retrieval returns only the relevant subgraph per question, keeping prompts compact and grounded.
+- **Turnkey NL2SQL & Agent Context:** Built-in `sema context` and `sema query` consumers with token-budgeted context assembly, SQL validation, and automated repair loops.
+- **Source-to-Target Fitting:** Uses the same curated graph to map and compile source warehouse tables into standardized target data models.
 
-You need Python 3.12+, [uv](https://docs.astral.sh/uv/), Docker, and an API key for an LLM provider.
+## Works Across Any Domain
+
+Sema's core contains zero industry-specific logic. Point it at any warehouse and domain metadata to turn cryptic schemas into a governed knowledge graph:
+
+| Industry | Standards & Metadata | What Sema Resolves Automatically |
+|---|---|---|
+| **Healthcare & Life Sciences** | OMOP, SNOMED, ICD-10, clinical registries | Patient/event grain, concept hierarchies, cohort joins |
+| **Finance & Insurance** | NAICS, risk codes, ledgers, claims schemas | Multi-hop account links, currency/status code lists |
+| **Real Estate & Public Data** | Property, zoning, parcel & deed registries | Versioned records, cross-table entity resolution |
+| **Retail & Manufacturing** | SKU/UPC taxonomies, BOM & part hierarchies | Category rollups, supplier & part relationships |
+
+## Built for Enterprise Reality
+
+- **Deterministic first:** Physical schema, key uniqueness, and join containment are proven on live warehouse rows — never left to LLM guesswork alone.
+- **Model-agnostic:** Works with Databricks endpoints, OpenAI, Anthropic, OpenRouter, custom OpenAI-compatible APIs, and local embeddings.
+- **Warehouse-portable:** Connects to Databricks, PostgreSQL, and DuckDB with no proprietary SQL dialect lock-in.
+
+## 2-Minute Try It
 
 ```bash
-git clone git@github.com:Nine-Sigma/sema.git
-cd sema
-uv sync
-cp .env.example .env     # add your LLM and embedding settings
-docker compose up -d     # Neo4j 5.26 on bolt://localhost:7687
-```
-
-Sema needs Neo4j 5.26 or later.
-
-### Build a graph from a local DuckDB file
-
-You don't need a cloud account for this path. Point Sema at any DuckDB file. The catalog name is the file name without its extension.
-
-```bash
+uv sync && docker compose up -d
 DUCKDB_PATH=./sales.duckdb uv run sema build --source duckdb --catalog sales --schemas main
+uv run sema query --question "Which customers bought more than once last quarter?"
 ```
 
-### Build from Databricks
+## Documentation
 
-Set `DATABRICKS_HOST`, `DATABRICKS_TOKEN` and `DATABRICKS_HTTP_PATH` in `.env`, then run:
-
-```bash
-uv run sema build --catalog my_catalog --schemas sales,finance
-```
-
-### Ask a question
-
-```bash
-uv run sema context --question "Which customers bought more than once last quarter?"
-uv run sema query   --question "Which customers bought more than once last quarter?"
-```
-
-`context` returns the graph slice as JSON. `query` turns the question into SQL. Add `--operation execute` to run the SQL.
-
-## Bring your own ontology
-
-Sema reads CSV and Excel dictionaries, OWL, OBO and SKOS ontologies (through a [semantic-sql](https://github.com/INCATools/semantic-sql) file), PostgreSQL DDL, OMOP Athena bundles, DuckDB files and live warehouse schemas.
-
-```bash
-uv run sema target discover path/to/dictionary.xlsx      # start a run
-uv run sema target review <run-id>                       # see what needs a decision
-uv run sema target approve <run-id> --approver you       # accept it
-```
-
-To use an approved run in a build, add `intake_run: .sema/intake/<run-id>` to a YAML config and pass it with `--config`. The build reads the run's declared joins and code lists and checks them against the data.
-
-## Models
-
-Sema doesn't lock you to one provider. Set `LLM_PROVIDER` and `EMBEDDING_PROVIDER` in `.env`:
-
-- **LLM:** `databricks` (default), `openrouter`, `anthropic`, `openai`, or `custom` for any OpenAI-compatible endpoint.
-- **Embeddings:** the same options, plus `sentence-transformers` to run locally.
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `sema build` | Build the graph from a warehouse |
-| `sema context` | Return the graph context for a question |
-| `sema query` | Turn a question into SQL; plan, explain or run it |
-| `sema target` | Ingest an ontology: `discover`, `review`, `approve`, `runs`, `import` |
-| `sema review` | Export low-confidence facts for a human to check |
-| `sema eval` | Score the graph and compare runs |
-
-Run `uv run sema <command> --help` to see every option.
-
-## Development
-
-```bash
-uv run pytest -n auto              # unit tests
-uv run pytest -m integration       # needs Neo4j
-uv run mypy src/sema/
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Every commit needs a `Signed-off-by` line ([DCO](DCO)).
+- **[Getting Started & CLI Reference](GETTING_STARTED.md)** — installation, Databricks & DuckDB setup, bringing your own ontology, model providers, CLI commands, and local dev workflow
+- **[Contributing](CONTRIBUTING.md)** — contribution guidelines and [DCO](DCO) sign-off
 
 ## License
 

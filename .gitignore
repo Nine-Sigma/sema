@@ -25,6 +25,7 @@ showcase/ontology_query_benchmark/profiles/partner_timbr/
 .codex/
 .claude/
 CLAUDE.md
+AGENTS.md
 .vscode/
 .idea/
 *.swp
@@ -47,7 +48,7 @@ coverage.xml
 docs/
 backups/
 
-# Eval run artifacts — local by default (previously-tracked runs stay tracked)
+# Eval run artifacts — local only
 eval-runs/
 .runs/
 
