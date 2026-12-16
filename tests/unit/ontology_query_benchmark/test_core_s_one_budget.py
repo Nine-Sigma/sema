@@ -41,7 +41,7 @@ def test_arm_s_at_twenty_thousand_tokens_is_not_cut_at_sixty_four_thousand_chars
 
     assert provider.last_sco is not None
     assert len(provider.last_sco.physical_assets) == 12
-    prompt = "\n".join(str(m["content"]) for m in model.calls[0])
+    [prompt] = [m["content"] for m in model.calls[0] if m["role"] == "user"]
     uncut = build_sql_prompt(provider.last_sco, QUESTION, "duckdb", max_chars=sys.maxsize)
     assert 64_000 < len(uncut) <= 80_000
     assert prompt == uncut

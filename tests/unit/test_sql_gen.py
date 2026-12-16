@@ -327,7 +327,8 @@ class TestDialectNotes:
         deps = ConsumerDeps(llm=mock_llm)
         req = ConsumerRequest(question="test", operation="plan")
         consumer.plan(req, sample_sco, deps)
-        prompt_arg = mock_llm.invoke.call_args[0][0]
+        [prompt_arg] = [m["content"] for m in mock_llm.invoke.call_args[0][0]
+                        if m["role"] == "user"]
         assert "ANSI SQL" in prompt_arg
 
 

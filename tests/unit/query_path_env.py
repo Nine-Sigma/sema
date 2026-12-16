@@ -46,12 +46,14 @@ def candidate_set(question: str, *candidates: dict[str, Any]) -> SemanticCandida
 
 
 class RecordingModel:
-    """A model client that records each prompt and answers with one fixed statement."""
+    """A model client that records each request's user prompt and answers with one fixed
+    statement."""
 
     def __init__(self, reply: str) -> None:
         self.reply, self.prompts = reply, list[str]()
 
-    def invoke(self, prompt: str) -> str:
+    def invoke(self, messages: list[dict[str, str]]) -> str:
+        [prompt] = [m["content"] for m in messages if m["role"] == "user"]
         self.prompts.append(prompt)
         return f"```sql\n{self.reply}\n```"
 

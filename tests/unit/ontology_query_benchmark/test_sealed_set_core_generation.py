@@ -301,7 +301,8 @@ def test_a_context_within_the_token_budget_reaches_the_model_whole(
         for t in range(20)])
     model = _model(harness, "SELECT count(*) AS n FROM shop.relation_0")
     _ask(harness, monkeypatch, model, Executions(harness, OK_ROWS), sco=wide, budget=12000)
-    [prompt] = _prompts(model)
+    [call] = model.calls
+    [prompt] = [m["content"] for m in call if m["role"] == "user"]
     whole = build_sql_prompt(wide, "How many customers?", dialect="duckdb", max_chars=10**9)
     assert len(whole) > 12000 and prompt == whole
 
