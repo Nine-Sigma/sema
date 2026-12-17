@@ -52,6 +52,11 @@ def checked_key_count(name: str, keys: int) -> None:
         raise ValueError(f"{name} has {keys} keys, over the {MAX_SCHEMA_KEYS}-key cap")
 
 
+def misaligned_reason() -> str:
+    """The reason a choice carries when its answer's lists could not be paired by position."""
+    return "the answer's reasons did not align with its fields"
+
+
 def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
     """Each field's choice with its confidence and reason.
 
@@ -63,6 +68,5 @@ def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
     confidences: list[float] = getattr(answer, "confidences")
     reasons: list[str] = getattr(answer, "reasons")
     if len(confidences) != len(fields) or len(reasons) != len(fields):
-        misaligned = "the answer's reasons did not align with its fields"
-        return [(choice, 0.0, misaligned) for choice in choices]
+        return [(choice, 0.0, misaligned_reason()) for choice in choices]
     return list(zip(choices, confidences, reasons, strict=True))

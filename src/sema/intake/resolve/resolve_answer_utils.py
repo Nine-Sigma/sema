@@ -12,16 +12,19 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from pydantic import BaseModel
+
 from sema.binding.spec import ConceptSourceSpec
 from sema.intake.roles.eligibility import run_roles
 from sema.intake.roles.eligibility_spec_utils import RolesResult
+from sema.intake.roles.eligibility_text_utils import STAGE as ROLES_STAGE
 from sema.intake.roles.eligibility_utils import (
     EligibilitySource,
     Embedder,
     RoleEligibility,
     StatedChoice,
 )
-from sema.intake.calls.model_calls import ModelCalls
+from sema.intake.calls.model_calls import BudgetExceededError, ModelCalls, PromptBudgetError
 from sema.intake.resolve.output_models_utils import ABSTAIN, NONE, Choice
 from sema.intake.land.profile import ProfileTools
 from sema.intake.resolve.resolve_agreement_utils import AGREED, Agreement, Reading
@@ -29,6 +32,8 @@ from sema.intake.resolve.resolve_roles_utils import RoleAsk, ranked_first, unask
 from sema.intake.structure.shapes.base import RelationProfile
 from sema.intake.structure.structure import StructureResult
 from sema.intake.verify.base import Ambiguity, Failure
+from sema.llm_client import LLMStageError
+from sema.log import logger
 
 MODEL: EligibilitySource = "model"
 LEXICON: EligibilitySource = "lexicon"
@@ -187,3 +192,19 @@ def recorded_entry(run: RolesRun, ambiguity: Ambiguity, asks: Sequence[RoleAsk])
         return ambiguity
     unasked = unasked_reason(ambiguity, asks, run.accepted)
     return ambiguity if unasked is None else ambiguity.model_copy(update={"reason": unasked})
+
+
+def answered(
+    calls: ModelCalls, ask: RoleAsk, prompt: str, key: str, *, tries: int
+) -> BaseModel | LLMStageError:
+    """The answer to ``prompt``, else the last error; a refusal is never asked again."""
+    for _ in range(tries):
+        try:
+            return calls.call(ROLES_STAGE, prompt, ask.output_model())
+        except (BudgetExceededError, PromptBudgetError) as error:
+            logger.warning(f"Roles call {key} for {ask.relation} refused: {error}")
+            return error
+        except LLMStageError as error:
+            logger.warning(f"Roles call {key} for {ask.relation} failed: {error}")
+            failed = error
+    return failed
