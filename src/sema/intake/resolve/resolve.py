@@ -46,6 +46,7 @@ from sema.intake.resolve.resolve_answer_utils import (
     recorded_entry,
 )
 from sema.intake.resolve.resolve_prompt_utils import RoleEvidence
+from sema.intake.resolve.resolve_ties import settle_ties, with_ties
 from sema.intake.resolve.resolve_roles_utils import (
     RoleAsk,
     chosen_notes,
@@ -242,6 +243,7 @@ def resolve_roles(
     references = reference_asks(run.roles())
     for ask in references:
         _settle_roles(run, ask, max_retries)
+    tied = settle_ties(run, lambda ask: _settle_roles(run, ask, max_retries), _verified)
     result = run.roles()
     logger.info(
         "resolve roles: {} role-map calls and {} reference calls, {} choices settled, {} left"
@@ -249,7 +251,7 @@ def resolve_roles(
         len(asks), len(references), len(run.recorded), len(run.left), len(run.contested),
     )
     asked = (*asks, *references)
-    entries = [recorded_entry(run, a, asked) for a in result.ambiguities]
+    entries = with_ties([recorded_entry(run, a, asked) for a in result.ambiguities], tied)
     marked = marked_unverifiable(entries, result.eligibilities, result.unverifiable)
     return replace(
         result, ambiguities=tuple(marked), disagreements=run.disagreements,
@@ -362,8 +364,8 @@ def _leave_roles_open(run: RolesRun, ask: RoleAsk, attempt: RoleAttempt) -> None
             if not failing:
                 continue
             run.left[subject] = "; ".join(dict.fromkeys(map(describe_failure, failing)))
-            if any(f.check != COLUMN_EXISTS for f in failing):
-                run.ranked[subject] = (choice.choice,)
+            named = any(f.check != COLUMN_EXISTS for f in failing)
+            run.ranked[subject] = (choice.choice,) if named else ()
             del stated[subject]
         failures, _ = _verified(run, ask, stated, attempt.contested)
     logger.info(
