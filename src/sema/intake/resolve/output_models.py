@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, create_model, model_validator
 
 from sema.intake.roles import lexicon
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from sema.intake.resolve.output_models_utils import (
     ABSTAIN,
     MAX_SCHEMA_KEYS,
@@ -33,7 +34,7 @@ from sema.intake.structure.shapes import TEMPLATES
 
 MAX_STRUCTURE_BATCH = 50
 STRUCTURE_BATCH = "StructureBatch_v1"
-ROLE_MAP_PREFIX, ROLE_MAP_VERSION = "RoleMap", "_v1"
+ROLE_MAP_PREFIX, ROLE_MAP_VERSION = "RoleMap", "_v2"
 REFERENCE_CHOICE = "ReferenceChoice_v1"
 LAYOUT_PROPOSAL = "LayoutProposal_v1"
 ENTRY_CHOICE = "EntryChoice_v1"
@@ -129,13 +130,22 @@ def role_map_fields(
     return found
 
 
+def reason_field(field: str) -> str:
+    return f"{field}_reason"
+
+
 def role_map_model(roles_models: Mapping[str, type[BaseModel]]) -> type[BaseModel]:
     """One string field per role of every section's role model, holding a column or
-    ``none``, plus the reasoning lists; no enum, so the model may name any column."""
+    ``none``, each followed by its own reason field; no enum, so the model may name any
+    column. A reason per field lets the schema require one reason for every role."""
     names = "".join(model.__name__ for model in roles_models.values())
-    fields: Fields = {field: (str, ...) for field, _, _ in role_map_fields(roles_models)}
-    name = checked_name(f"{ROLE_MAP_PREFIX}{names}{ROLE_MAP_VERSION}")
-    return _build_batch(name, fields)
+    roles = [field for field, _, _ in role_map_fields(roles_models)]
+    if clashes := sorted(set(roles) & {reason_field(field) for field in roles}):
+        raise ValueError(f"role fields {clashes} name another role's reason field")
+    fields: Fields = {}
+    for field in roles:
+        fields |= {field: (str, ...), reason_field(field): (str, ...)}
+    return _build(checked_name(f"{ROLE_MAP_PREFIX}{names}{ROLE_MAP_VERSION}"), fields)
 
 
 def reference_field(index: int) -> str:
@@ -202,8 +212,13 @@ def entry_choices(answer: BaseModel, count: int) -> list[Choice]:
 
 
 def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
-    """A role map's answers in field order."""
-    return read_choices(answer, list(fields))
+    """A role map's answers in field order, each with its reason; the model states no
+    confidence, so each takes the model source's ordinal value."""
+    confidence = SOURCE_CONFIDENCE["model"]
+    return [
+        (str(getattr(answer, field)), confidence, str(getattr(answer, reason_field(field))))
+        for field in fields
+    ]
 
 
 def reference_choices(answer: BaseModel, count: int) -> list[Choice]:

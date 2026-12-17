@@ -245,7 +245,7 @@ SLOTS = ["id", "label", "parent"]
 
 def test_registry_covers_every_intake_output_model() -> None:
     names = [model.__name__ for model in _registered_models()]
-    assert {"StructureBatch_v1", "RoleMapSampleRoles_v1", "LayoutProposal_v1"} <= set(names)
+    assert {"StructureBatch_v1", "RoleMapSampleRoles_v2", "LayoutProposal_v1"} <= set(names)
     assert len(names) == len(set(names))
     assert all(VERSIONED_NAME.search(name) for name in names)
 

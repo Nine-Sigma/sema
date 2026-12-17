@@ -63,6 +63,7 @@ from tests.unit.intake.structure_env import fresh_tools
 from sema.binding.spec_sections import Provider
 from sema.intake.land.profile import EvidencePolicy, ProfileTools
 from sema.intake.resolve.resolve import resolve_roles
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from sema.llm_client import LLMStageError
 
 pytestmark = pytest.mark.unit
@@ -133,13 +134,13 @@ def test_a_reference_ask_is_made_twice(tmp_path: Path) -> None:
     built.close()
 
 
-def test_agreeing_answers_settle_with_the_lower_confidence_and_two_of_two(
-    scene: Scenario,
-) -> None:
+def test_agreeing_answers_settle_at_the_model_ordinal_and_two_of_two(scene: Scenario) -> None:
+    """A role map states no confidence, so both answers carry the model source's value."""
     result, _ = resolve_under(scene, asking(AGREED, LOWER))
 
     name = chosen(result, WIDE, "name")
-    assert (name.choice, name.source, name.confidence) == ("quax", "model", 0.7), name
+    expected = ("quax", "model", SOURCE_CONFIDENCE["model"])
+    assert (name.choice, name.source, name.confidence) == expected, name
     assert agreement_of(subject_entry(result, f"{WIDE}.name")) == "2/2"
 
 
@@ -350,8 +351,8 @@ def test_a_column_one_tie_binds_is_not_bound_again(tmp_path: Path) -> None:
     assert _settled(result, "sensitive")[:2] == ("none", "code")
 
 
-def _misaligned_first(client: MagicMock) -> MagicMock:
-    """The first invoke's answer lists one confidence short and fails its model, so the
+def _reason_short_first(client: MagicMock) -> MagicMock:
+    """The first invoke's answer leaves out one reason field and fails its model, so the
     call fails as the real client's chain does; every later invoke answers in full."""
     answer = client.invoke.side_effect
     count = [0]
@@ -362,7 +363,8 @@ def _misaligned_first(client: MagicMock) -> MagicMock:
         if count[0] > 1:
             return output_model(**full)
         try:
-            return output_model(**{**full, "confidences": full["confidences"][:-1]})
+            reason = next(name for name in full if name.endswith("_reason"))
+            return output_model(**{name: v for name, v in full.items() if name != reason})
         except ValidationError as error:
             raise LLMStageError("", "intake", [("structured_output", error)]) from error
 
@@ -370,8 +372,10 @@ def _misaligned_first(client: MagicMock) -> MagicMock:
     return client
 
 
-def test_a_misaligned_answer_is_re_asked_once_and_the_re_ask_settles(scene: Scenario) -> None:
-    client = _misaligned_first(asking(AGREED))
+def test_an_answer_missing_a_reason_is_re_asked_once_and_the_re_ask_settles(
+    scene: Scenario,
+) -> None:
+    client = _reason_short_first(asking(AGREED))
 
     result, _ = resolve_under(scene, client)
 

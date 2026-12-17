@@ -26,7 +26,7 @@ from sema.intake.verify.roles import UNVERIFIABLE
 from tests.unit.intake.graph_env import (
     MAX_CALLS, ROLE_MAP, STRUCTURE_BATCH, GraphRun, choose_flat_lists, graph, routed_client,
 )
-from tests.unit.intake.model_calls_env import intake_config
+from tests.unit.intake.model_calls_env import intake_config, reasoned
 from tests.unit.intake.review_reader_env import RUN_ID, seeded_root, write_run
 from tests.unit.intake.role_map_env import (
     SQL, STATUSED, chosen, code_list, mapped, scenario, subject_entry, table,
@@ -112,8 +112,7 @@ def _role_answer(extra: dict[str, str]) -> Any:
             for name in model.model_fields
             if name.startswith(ROLE_PREFIX)
         }
-        count = len(fields)
-        return model(**fields, confidences=[0.8] * count, reasons=["facts fit"] * count)
+        return reasoned(model, fields, 0.8, "facts fit")
 
     return _answer
 

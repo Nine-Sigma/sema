@@ -1,7 +1,8 @@
 """A misaligned answer fails its call: its lists never reach the reading (S1).
 
 A strict schema cannot tie the ``confidences`` and ``reasons`` lengths to the field count,
-so the batch models refuse an answer whose lists differ from its fields. The client reads
+so the batch models refuse an answer whose lists differ from its fields; a role map takes
+one reason field per role and refuses the lists outright. The client reads
 that as a parse failure, and the resolver handles it as a failed call: no choice from it is
 read at any confidence, and under agreement the call is re-asked once.
 """

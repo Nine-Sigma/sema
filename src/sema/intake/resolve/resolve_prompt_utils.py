@@ -207,9 +207,11 @@ def render_roles_prompt(
     *,
     values: str = NOTHING,
     first_rows: str = "",
+    references: bool = False,
 ) -> str:
     sections = {
         "relation": relation,
+        "reasoning": _reasoning_rule(references),
         "in_force": claims,
         "failures": history(failed),
         "relations": evidence,
@@ -218,6 +220,16 @@ def render_roles_prompt(
         "fields": fields,
     }
     return render_template(ROLES_PROMPT, sections)
+
+
+def _reasoning_rule(references: bool) -> str:
+    """A reference ask lists its reasons; a role map gives each field its own reason."""
+    if references:
+        return (
+            "- Fill `confidences` and `reasons` with one item per field, in field order."
+            " A list of any\n  other length fails the whole answer."
+        )
+    return "- Fill each `<field>_reason` field with the reason for that field's answer."
 
 
 def fitted(

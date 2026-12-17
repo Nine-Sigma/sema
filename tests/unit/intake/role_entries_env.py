@@ -24,7 +24,7 @@ from sema.intake.structure.shapes.precedence import member
 from sema.intake.structure.structure import BoundEntry
 from tests.unit.intake.eligibility_env import memory_source
 from tests.unit.intake.eligibility_env import run_roles as roles_over
-from tests.unit.intake.model_calls_env import WiredRun, stats, wired_run
+from tests.unit.intake.model_calls_env import WiredRun, reasoned, stats, wired_run
 from tests.unit.intake.resolve_roles_env import map_claims, map_members
 from tests.unit.intake.structure.shapes.shapes_env import Source
 from tests.unit.intake.structure_env import fresh_tools, run
@@ -163,8 +163,7 @@ def answering(pick: Pick) -> MagicMock:
         for field, members in map_members(prompt).items() if not fields else ():
             chosen[field] = claims.get(field) or pick(field, members)
         client.answers.append(chosen)
-        count = len(chosen)
-        return output_model(**chosen, confidences=[CONFIDENCE] * count, reasons=[REASON] * count)
+        return reasoned(output_model, chosen, CONFIDENCE, REASON)
 
     client.invoke.side_effect = _invoke
     return client

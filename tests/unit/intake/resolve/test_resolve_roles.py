@@ -31,11 +31,11 @@ import pytest
 from sema.intake.calls.ledger_utils import prompt_hash
 from sema.intake.resolve.output_models import REFERENCE_CHOICE, ROLE_MAP_PREFIX, role_field
 from sema.intake.resolve.output_models_utils import ABSTAIN
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from sema.intake.verify.roles import verify_roles
 from tests.unit.intake.eligibility_env import Env, by_role
 from tests.unit.intake.model_calls_env import MODEL, WiredRun, intake_config, wired_run
 from tests.unit.intake.resolve_roles_env import (
-    CONFIDENCE,
     CONFLICT_STATUS,
     CONFLICT_TABLES,
     ENTITY_ROLES,
@@ -168,7 +168,7 @@ def test_model_choice_is_recorded_and_inherited_by_memory(
     for role in ("code", "display"):
         chosen = entry(result, first, role)
         assert chosen.choice == answer[role_field(role)]
-        assert (chosen.source, chosen.confidence) == ("model", CONFIDENCE)
+        assert (chosen.source, chosen.confidence) == ("model", SOURCE_CONFIDENCE["model"])
         assert chosen.call_key in keys
         assert f"{chosen.call_key}.json" in wired.call_files()
         assert (settled[role].choice, settled[role].source) == (chosen.choice, "model")

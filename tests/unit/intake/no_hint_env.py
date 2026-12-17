@@ -286,9 +286,14 @@ A1_TIE_UNRECORDED = (
     " B4 (2026-12-17) sends it to the tie ask, that tie call is a new call the recording"
     " lacks, so the leg waits for Dean's re-record"
 )
+ROLE_MAP_V2_UNRECORDED = (
+    "role maps answer with one reason per field since S1 (RoleMap _v2, 2026-12-17), which"
+    " moves every recorded role-map call key, so the leg waits for Dean's re-record"
+)
 # Measured at task 2.2 (decision 26); emptied at task 4.2 except the source that parked.
 KEYS_MOVED = {
     "heldout4": KEYS_MOVED_REASON, "a2": A2_TWIN_UNRECORDED, "a1": A1_TIE_UNRECORDED,
+    **dict.fromkeys(("a7_csv", "a10", "heldout", "heldout5"), ROLE_MAP_V2_UNRECORDED),
 }
 
 # Task 4.4 stop-rule leftovers: held-out reasons state counts only.

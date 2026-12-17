@@ -77,7 +77,7 @@ def _role_fields(model: type[BaseModel]) -> set[str]:
 
 def _assert_flat_role_map(built: type[BaseModel]) -> None:
     schema = built.model_json_schema()
-    assert built.__name__.startswith("RoleMap") and built.__name__.endswith("_v1"), built
+    assert built.__name__.startswith("RoleMap") and built.__name__.endswith("_v2"), built
     assert not [word for word in FLAT_BREAKERS if word in json.dumps(schema)], schema
     for name, spec in schema["properties"].items():
         if name.startswith("role_"):
@@ -91,9 +91,10 @@ def test_role_map_model_has_one_string_field_per_role(section: str) -> None:
     built = output_models().role_map_model({section: model})
 
     _assert_flat_role_map(built)
-    assert set(built.model_fields) == _role_fields(model) | {"confidences", "reasons"}
+    roles = _role_fields(model)
+    assert set(built.model_fields) == roles | {f"{field}_reason" for field in roles}
     assert IDENTITY.get(section, set()) <= set(built.model_fields)
-    assert len(built.model_fields) <= 16
+    assert len(built.model_fields) <= 28
 
 
 def test_two_section_role_map_qualifies_each_repeated_role() -> None:
@@ -103,7 +104,7 @@ def test_two_section_role_map_qualifies_each_repeated_role() -> None:
     _assert_flat_role_map(built)
     keys = set(built.model_fields)
     repeated = set(ConceptRoles.model_fields) & set(ValueSetRoles.model_fields)
-    assert len(keys) == 26 and "role_value_sets_status" in keys, sorted(keys)
+    assert len(keys) == 48 and "role_value_sets_status" in keys, sorted(keys)
     for name in repeated:
         assert f"role_value_sets_{name}" in keys and len([k for k in keys if k.endswith(name)]) == 2
     single = (set(ConceptRoles.model_fields) ^ set(ValueSetRoles.model_fields)) - SKIPPED

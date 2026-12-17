@@ -27,7 +27,7 @@ from sema.intake.resolve.output_models_utils import ABSTAIN, NONE
 from sema.intake.resolve.resolve import resolve_roles
 from sema.intake.structure.shapes import entity_model
 from sema.intake.structure.shapes.base import SlotBinding
-from tests.unit.intake.model_calls_env import WiredRun, stats, wired_run
+from tests.unit.intake.model_calls_env import WiredRun, reasoned, stats, wired_run
 from tests.unit.intake.role_entries_env import concept_list, pinned, roles_of, source_of
 from tests.unit.intake.structure.shapes.shapes_env import Source, make_tools
 from tests.unit.intake.structure_env import fresh_tools, run
@@ -262,8 +262,7 @@ def mapped(*answers: Answer, entries: Picker | None = None) -> MagicMock:
                 )
             elif name not in REASONING and enum is not None:
                 chosen[name] = ABSTAIN
-        count = len(chosen)
-        return output_model(**chosen, confidences=[CONFIDENCE] * count, reasons=[REASON] * count)
+        return reasoned(output_model, chosen, CONFIDENCE, REASON)
 
     client.invoke.side_effect = _invoke
     return client

@@ -24,7 +24,7 @@ from sema.intake.resolve.output_models import REFERENCE_PREFIX, ROLE_PREFIX
 from sema.intake.resolve.output_models_utils import ABSTAIN, NONE
 from sema.intake.resolve.resolve import resolve_roles
 from tests.unit.intake.catalog_env import write_catalog
-from tests.unit.intake.model_calls_env import WiredRun, intake_config, stats, wired_run
+from tests.unit.intake.model_calls_env import WiredRun, intake_config, reasoned, stats, wired_run
 from tests.unit.intake.role_entries_env import concept_list
 from tests.unit.intake.role_map_env import ROLES_STAGE, ROWS, Scenario, scenario
 from tests.unit.intake.structure_env import fresh_tools
@@ -100,10 +100,7 @@ def asking(*asks: Ask) -> MagicMock:
         client.models.append(output_model)
         ask = asks[min(len(client.models), len(asks)) - 1]
         chosen = _answer(ask, output_model)
-        count = len(chosen)
-        return output_model(
-            **chosen, confidences=[ask.confidence] * count, reasons=[ask.reason] * count
-        )
+        return reasoned(output_model, chosen, ask.confidence, ask.reason)
 
     client.invoke.side_effect = _invoke
     return client

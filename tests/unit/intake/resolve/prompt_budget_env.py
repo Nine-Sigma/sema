@@ -25,7 +25,7 @@ from sema.intake.structure.shapes.base import SlotBinding
 from sema.intake.structure.structure import STEPS, BoundEntry, StructureResult, stage_floors
 from sema.llm_client_utils import approx_tokens
 from tests.unit.intake.eligibility_env import run_roles
-from tests.unit.intake.model_calls_env import WiredRun, intake_config, stats, wired_run
+from tests.unit.intake.model_calls_env import WiredRun, intake_config, reasoned, stats, wired_run
 from tests.unit.intake.structure.shapes.shapes_env import Source, warehouse_source
 from tests.unit.intake.structure_env import fresh_tools
 
@@ -190,8 +190,7 @@ def abstaining() -> MagicMock:
             name: ABSTAIN for name, field in properties.items()
             if "enum" in field or name.startswith(ROLE_PREFIX)
         }
-        count = len(chosen)
-        return output_model(**chosen, confidences=[CONFIDENCE] * count, reasons=[REASON] * count)
+        return reasoned(output_model, chosen, CONFIDENCE, REASON)
 
     client.invoke.side_effect = _invoke
     return client

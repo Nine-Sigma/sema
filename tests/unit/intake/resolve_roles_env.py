@@ -24,7 +24,7 @@ from sema.intake.structure.shapes import entity_model
 from sema.intake.structure.shapes.base import SlotBinding
 from sema.intake.structure.structure import BoundEntry
 from tests.unit.intake.eligibility_env import Env, run_roles
-from tests.unit.intake.model_calls_env import stats
+from tests.unit.intake.model_calls_env import reasoned, stats
 from tests.unit.intake.structure.shapes.shapes_env import warehouse_source
 from tests.unit.intake.structure_env import ACRIS, CODE_TABLES, fresh_tools, run
 
@@ -151,7 +151,8 @@ class Synthetic:
 
 
 def role_fields(output_model: type[BaseModel]) -> list[str]:
-    return [name for name in output_model.model_fields if name.startswith(ROLE_PREFIX)]
+    fields = output_model.model_fields
+    return [name for name in fields if name.startswith(ROLE_PREFIX) and f"{name}_reason" in fields]
 
 
 def reference_fields(output_model: type[BaseModel]) -> list[str]:
@@ -231,9 +232,8 @@ def answering(pick: Picker, reference: ReferencePicker = first_member) -> MagicM
             used.add(choice)
         for field in reference_fields(output_model):
             chosen[field] = reference(enum_of(output_model, field))
-        count = len(chosen)
         client.answers.append(chosen)
-        return output_model(**chosen, confidences=[CONFIDENCE] * count, reasons=[REASON] * count)
+        return reasoned(output_model, chosen, CONFIDENCE, REASON)
 
     client.invoke.side_effect = _invoke
     return client
