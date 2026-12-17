@@ -52,21 +52,25 @@ def checked_key_count(name: str, keys: int) -> None:
         raise ValueError(f"{name} has {keys} keys, over the {MAX_SCHEMA_KEYS}-key cap")
 
 
-def misaligned_reason() -> str:
-    """The reason a choice carries when its answer's lists could not be paired by position."""
-    return "the answer's reasons did not align with its fields"
+def reasoning_lists() -> tuple[str, str]:
+    return ("confidences", "reasons")
+
+
+def lists_match_fields(answer: BaseModel) -> BaseModel:
+    """A strict schema cannot tie the list lengths to the field count, so an answer whose
+    lists differ is refused here; the call path reads that as a parse failure."""
+    lists = reasoning_lists()
+    expected = len(type(answer).model_fields) - len(lists)
+    for name in lists:
+        found = len(getattr(answer, name))
+        if found != expected:
+            raise ValueError(f"{name} lists {found} items for {expected} fields")
+    return answer
 
 
 def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
-    """Each field's choice with its confidence and reason.
-
-    A strict schema cannot tie the list lengths to the field count, and a list of another
-    length cannot be paired by position, so each choice is kept at confidence 0.0 for the
-    verifier and the agreement between asks to judge.
-    """
+    """Each field's choice with its confidence and reason, paired by position."""
     choices = [str(getattr(answer, field)) for field in fields]
     confidences: list[float] = getattr(answer, "confidences")
     reasons: list[str] = getattr(answer, "reasons")
-    if len(confidences) != len(fields) or len(reasons) != len(fields):
-        return [(choice, 0.0, misaligned_reason()) for choice in choices]
     return list(zip(choices, confidences, reasons, strict=True))
