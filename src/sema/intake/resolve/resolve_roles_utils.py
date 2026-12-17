@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, create_model
 
@@ -147,6 +147,15 @@ def column_asks(roles: RolesResult, by_name: Mapping[str, RelationProfile]) -> l
             continue
         asks[key] = RoleAsk(relation, _columns(entries), False, (), _map_sections(roles, relation))
     return list(asks.values())
+
+
+def refreshed(ask: RoleAsk, roles: RolesResult) -> RoleAsk | None:
+    """``ask`` over what of its relation is still open, in the role map its sections take
+    now, so a section an earlier ask settled is not asked again; ``None`` once nothing is."""
+    found = _open(roles, per_property=False).get(ask.relation)
+    if not found:
+        return None
+    return replace(ask, entries=_columns(found), sections=_map_sections(roles, ask.relation))
 
 
 def _map_sections(roles: RolesResult, relation: str) -> tuple[MapSection, ...]:

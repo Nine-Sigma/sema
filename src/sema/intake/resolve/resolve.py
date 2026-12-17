@@ -56,6 +56,7 @@ from sema.intake.resolve.resolve_roles_utils import (
     map_entries,
     map_roles,
     reference_asks,
+    refreshed,
     spanned,
 )
 from sema.intake.resolve.resolve_utils import (
@@ -238,9 +239,13 @@ def resolve_roles(
     profiles = profile_relations(land, tools, provider)
     run = RolesRun(structure, profiles, tools, calls, hint, embedder)
     by_name = {profile.ref.name: profile for profile in profiles}
-    asks = column_asks(roles, by_name)
-    for ask in asks:
-        _settle_roles(run, ask, max_retries)
+    asks = []
+    for ask in column_asks(roles, by_name):
+        current = run.roles()
+        fresh = refreshed(ask, current)
+        if fresh is not None:
+            _settle_roles(run, fresh, max_retries, current)
+            asks.append(fresh)
     references = reference_asks(run.roles())
     for ask in references:
         _settle_roles(run, ask, max_retries)
@@ -260,8 +265,10 @@ def resolve_roles(
     )
 
 
-def _settle_roles(run: RolesRun, ask: RoleAsk, max_retries: int) -> None:
-    current = run.roles()
+def _settle_roles(
+    run: RolesRun, ask: RoleAsk, max_retries: int, current: RolesResult | None = None
+) -> None:
+    current = run.roles() if current is None else current
     names = spanned(current, ask.relation)
     relations = [p for p in run.profiles if p.ref.name in names]
     entries = map_entries(current, ask.relation)
