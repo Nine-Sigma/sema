@@ -92,7 +92,7 @@ def _run_build_with(cfg, work_items, loader, driver, spawn_side_effect=None):
         side_effect=spawn_side_effect or _default_spawn,
     ), patch(
         "sema.pipeline.orchestrate.run_fk_detection",
-    ), patch(
+    ) as fk_detection, patch(
         "sema.pipeline.orchestrate._compute_embeddings",
     ), patch(
         "sema.pipeline.profiler.WarehouseProfiler",
@@ -113,6 +113,7 @@ def _run_build_with(cfg, work_items, loader, driver, spawn_side_effect=None):
 
         from sema.pipeline.orchestrate import run_build
         run_build(cfg)
+    return fk_detection
 
 
 class TestResumeGating:
@@ -187,6 +188,20 @@ class TestResumeGating:
             assert c.kwargs.get("preserve_assertions") is False
         # Fresh builds do not use the table-scoped primitive.
         loader.delete_table_scoped.assert_not_called()
+
+
+class TestOneModelClient:
+    def test_fk_detection_and_the_identity_step_share_one_client(self, loader_and_driver):
+        driver, loader = loader_and_driver
+        client = MagicMock()
+        cfg = _build_config(resume=False, schemas=["sch1"])
+        with patch(
+            "sema.pipeline.orchestrate._identity_client", return_value=client,
+        ) as made, patch("sema.pipeline.identity.run_identity") as identity:
+            fk_detection = _run_build_with(cfg, _work_items(["t1"]), loader, driver)
+        assert made.call_count == 1
+        assert fk_detection.call_args.kwargs["client"] is client
+        assert identity.call_args.kwargs["client"] is client
 
 
 class TestProcessTableResumeWithAssertions:
