@@ -281,8 +281,15 @@ A2_TWIN_UNRECORDED = (
     " (2026-12-16) keeps such an answer, its shuffled twin is a new call the recording lacks,"
     " so the leg waits for Dean's re-record"
 )
+A1_TIE_UNRECORDED = (
+    "the a1 recording holds 1 required role the two asks split between 2 columns; since S1"
+    " B4 (2026-12-17) sends it to the tie ask, that tie call is a new call the recording"
+    " lacks, so the leg waits for Dean's re-record"
+)
 # Measured at task 2.2 (decision 26); emptied at task 4.2 except the source that parked.
-KEYS_MOVED = {"heldout4": KEYS_MOVED_REASON, "a2": A2_TWIN_UNRECORDED}
+KEYS_MOVED = {
+    "heldout4": KEYS_MOVED_REASON, "a2": A2_TWIN_UNRECORDED, "a1": A1_TIE_UNRECORDED,
+}
 
 # Task 4.4 stop-rule leftovers: held-out reasons state counts only.
 HELD_OUT_UNASSEMBLED = (

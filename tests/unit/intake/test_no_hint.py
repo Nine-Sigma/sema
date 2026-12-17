@@ -93,7 +93,10 @@ DECIDED_MISSES = {"heldout": HELD_OUT_UNASSEMBLED, "heldout3": HELDOUT3_UNASSEMB
 UNDECIDED_MISSES = {"heldout5": HELDOUT5_OPEN}
 SCORECARD_MISSES = {A1: A1_OPEN_ENTRY, "heldout3": HELDOUT3_UNASSEMBLED}
 A1_MOVED = pytest.mark.xfail(A1 in KEYS_MOVED, strict=True, reason=KEYS_MOVED.get(A1, ""))
-A1_UNDECIDED = pytest.mark.xfail(strict=True, raises=AssertionError, reason=A1_OPEN_ENTRY)
+# A moved a1 key fails the replay first, so A1_MOVED alone marks the leg then.
+A1_UNDECIDED = pytest.mark.xfail(
+    A1 not in KEYS_MOVED, strict=True, raises=AssertionError, reason=A1_OPEN_ENTRY
+)
 GATE_MISSES = {
     "heldout": "College Scorecard misses its gate at Review: bound_fraction 0.625 < 0.75"
     " and open_choices 6 > 2 (Dean, 2026-10-22: recorded, carried to S4)",
