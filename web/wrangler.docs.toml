@@ -1,0 +1,19 @@
+# Sema documentation site: pure static Cloudflare Workers Assets serving apps/docs/dist
+# at docs.withsema.ai, isolated from the withsema.ai landing Worker and D1 waitlist.
+# Deploy: `npm run deploy:docs` from `web/`.
+name = "sema-docs"
+account_id = "c71b9a9123afd9a392a3166ba1792a72"
+compatibility_date = "2026-09-18"
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = "apps/docs/dist"
+not_found_handling = "single-page-application"
+
+[[routes]]
+pattern = "docs.withsema.ai"
+custom_domain = true
+
+[observability]
+enabled = true
