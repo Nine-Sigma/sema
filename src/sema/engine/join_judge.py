@@ -59,14 +59,19 @@ class JoinJudge:
 
     def decide(self, pair: TablePair) -> dict[str, bool] | None:
         """Per offered column, True for `join`. None for no client, a failed call, or a reply
-        that does not name each offered column once: the caller then applies the floor."""
+        that does not name each offered column once, or offered names that repeat: the caller then
+        applies the floor."""
         if self.client is None:
             return None
         offered = sorted(c.name for c in pair.columns)
         where = f"{pair.left}/{pair.right}"
+        if len(set(offered)) < len(offered):  # a verdict per name could not tell them apart
+            logger.warning(f"Join Judge not asked on {where}: {len(offered)} columns repeat a name")
+            return None
+        prompt = self.prompt(pair)
         try:
             reply = self.client.invoke(
-                self.prompt(pair), JoinVerdicts, table_ref=where, stage_name="join_judge")
+                prompt, JoinVerdicts, table_ref=where, stage_name="join_judge")
         except Exception as exc:  # any model or transport failure gives the pair the floor
             logger.warning(
                 f"Join Judge gave no verdict on {where} ({len(offered)} columns): "
