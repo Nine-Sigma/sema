@@ -51,7 +51,9 @@ UNIT_FILES = tuple(
         "engine/coded_column_utils.py",
         "engine/join_detector.py",
         "engine/join_detector_utils.py",
+        "engine/join_judge.py",
         "engine/warehouse_lookup.py",
+        "graph/join_materializer_utils.py",
         "graph/concept_value_set.py",
         "graph/loader.py",
         "models/assertions.py",
@@ -138,6 +140,9 @@ PREDATING_HITS = {
     ),
     ("loader.py", "column name"): "Column node keys in Cypher; predates unit 5",
     ("loader.py", "predicate"): "Assertion field name; predates unit 5",
+    ("join_materializer_utils.py", "predicate"): (
+        "Assertion field name; predates unit P2-08 core, baselined 2026-12-16 when it added the file"
+    ),
     ("loader.py", "source"): "Assertion field name; predates unit 5",
     ("databricks_utils.py", "values"): (
         "HAS_TOP_VALUES payload field name, a generic word a profile also uses; predates unit 7, "
