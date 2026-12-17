@@ -301,7 +301,8 @@ def test_a_split_optional_role_with_no_proved_column_binds_none(tmp_path: Path) 
 
 def test_two_proved_columns_go_to_one_member_ask(tmp_path: Path) -> None:
     client = asking(
-        Ask({**KEYS, "sensitive": "quib"}, 0.9, "one"), Ask({**KEYS, "sensitive": "drel"}, 0.6, "two")
+        Ask({**KEYS, "sensitive": "quib"}, 0.9, "one"),
+        Ask({**KEYS, "sensitive": "drel"}, 0.6, "two"),
     )
 
     result = _resolved_reading_values(_ties(tmp_path), client)
@@ -325,6 +326,14 @@ def test_a_failed_member_ask_binds_none_and_keeps_the_code_binding(tmp_path: Pat
     choice, source, reason = _settled(result, "sensitive")
     assert (choice, source) == ("none", "code")
     assert "failed" in reason, reason
+
+
+def test_an_optional_choice_naming_no_column_binds_none(tmp_path: Path) -> None:
+    client = asking(Ask({**KEYS, "sensitive": "ghost_column"}, 0.9, "one"))
+
+    result = _resolved_reading_values(_ties(tmp_path), client)
+
+    assert _settled(result, "sensitive")[:2] == ("none", "code")
 
 
 def test_a_column_one_tie_binds_is_not_bound_again(tmp_path: Path) -> None:

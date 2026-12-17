@@ -217,9 +217,12 @@ def test_two_roles_on_one_column_are_reasked_once_then_left_open_ranked_first(
     result, _ = scene.resolve(client)
 
     _assert_reasked_once(client, ONE_ROLE_PER_COLUMN, "name", "definition")
-    for role in ("name", "definition"):
-        entry = subject_entry(result, f"{PLAIN}.{role}")
-        assert entry.choice is None and entry.members[:1] == ("quax",), entry
+    entry = subject_entry(result, f"{PLAIN}.name")
+    assert entry.choice is None and entry.members[:1] == ("quax",), entry
+    # The optional role leaves the column the open required role ranks first (S1 B2).
+    entry = subject_entry(result, f"{PLAIN}.definition")
+    assert (entry.choice, entry.source) == ("none", "code"), entry
+    assert entry.members[:1] == ("quax",), entry
     scene.con.close()
 
 
