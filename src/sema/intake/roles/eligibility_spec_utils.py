@@ -38,6 +38,7 @@ from sema.intake.roles import lexicon
 from sema.intake.roles.eligibility_text_utils import (
     CODE_LISTS,
     CONCEPTS,
+    MERGED_SECTIONS,
     VOCABULARY_ROLE,
     HeaderReading,
 )
@@ -72,8 +73,6 @@ from sema.log import logger
 ASSEMBLED_SPEC_VERSION = 2
 VALUE_SETS = section_of(ValueSetsSpec)
 HIERARCHY = section_of(LevelColumnsHierarchy)
-# Sections whose bindings add up rather than compete; every other section takes one binding.
-MERGED_SECTIONS = frozenset({CODE_LISTS})
 # Templates whose bindings assembly builds into one section together.
 JOINT_TEMPLATES = frozenset({entity_model.ID})
 Roles = TypeVar("Roles", bound=BaseModel)
