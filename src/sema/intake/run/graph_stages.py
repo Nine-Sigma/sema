@@ -30,6 +30,7 @@ from sema.intake.roles.eligibility_utils import (
     StatedChoice,
 )
 from sema.intake.land.landing import LandResult
+from sema.intake.calls.embedding_meter import MeteredEmbedder
 from sema.intake.calls.ledger import Ledger
 from sema.intake.land.loaders.detect import NoLoaderError, land_source
 from sema.intake.land.loaders.warehouse import land_warehouse
@@ -120,11 +121,11 @@ class Stages:
         warehouse: Connector | None = None,
     ) -> None:
         self.inputs = inputs
-        self.embedder = embedder
         self.warehouse = warehouse
         self.provider_name = WAREHOUSE_PROVIDER if inputs.catalog else PROVIDER
         self.registry = Registry(root / REGISTRY_FILE)
         self.ledger = Ledger(root).run(inputs.run_id)
+        self.embedder = None if embedder is None else MeteredEmbedder(embedder, self.ledger, ROLES)
         self.calls = model_calls_for(
             config, self.ledger, self.registry, inputs.run_id, client
         )
