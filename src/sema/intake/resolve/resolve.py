@@ -30,7 +30,7 @@ from sema.binding.spec_sections import Provider
 from sema.intake.roles.eligibility_spec_utils import RolesResult
 from sema.intake.roles.eligibility_utils import Embedder, RoleEligibility, StatedChoice
 from sema.intake.land.landing import LandResult
-from sema.intake.calls.model_calls import BudgetExceededError, ModelCalls, PromptBudgetError
+from sema.intake.calls.model_calls import ModelCalls
 from sema.intake.resolve.output_models import (
     MAX_STRUCTURE_BATCH,
     entry_choices,
@@ -38,7 +38,7 @@ from sema.intake.resolve.output_models import (
 )
 from sema.intake.land.profile import ProfileTools
 from sema.intake.resolve.resolve_budget_utils import fitted_structure_prompt
-from sema.intake.resolve.resolve_agreement_utils import Reading, agree, single_ask
+from sema.intake.resolve.resolve_agreement_utils import Reading, agree
 from sema.intake.resolve.resolve_answer_utils import (
     RoleAttempt,
     RolesRun,
@@ -291,42 +291,29 @@ def _settle_roles(run: RolesRun, ask: RoleAsk, max_retries: int) -> None:
 def _ask_roles(
     run: RolesRun, ask: RoleAsk, entries: Mapping[str, RoleEligibility], prompts: Sequence[str]
 ) -> RoleAttempt:
-    """One answer per prompt, merged; the entry records the first answering ask's call key.
+    """One answer per prompt, merged; the entry records the first ask's call key.
 
-    Under agreement a call that fails is re-asked once with the same prompt; when one order
-    of a role map still fails, the other order's answer settles alone (``single_ask``). A
-    refused call ends the ask, as does a reference call that fails twice, since the
-    verifier proves nothing on a reference-shaped answer."""
+    Under agreement a call that fails is re-asked once with the same prompt. A call that
+    still fails, or is refused, ends the ask with every entry open: one order's answer
+    claims no agreement, so it settles nothing."""
     output_model = ask.output_model()
     keys = [run.calls.call_key(prompt, output_model) for prompt in prompts]
-    retry = len(prompts) > 1
-    readings: dict[int, Reading] = {}
-    error: LLMStageError | None = None
+    tries = 2 if len(prompts) > 1 else 1
+    readings: list[Reading] = []
     for at, prompt in enumerate(prompts):
-        answer = answered(run.calls, ask, prompt, keys[at], tries=2 if retry else 1)
-        if not isinstance(answer, LLMStageError):
-            readings[at] = read_answer(ask, entries, ask.choices(answer))
-            continue
-        error = answer
-        refused = isinstance(answer, (BudgetExceededError, PromptBudgetError))
-        if not retry or refused or ask.references:
+        answer = answered(run.calls, ask, prompt, keys[at], tries=tries)
+        if isinstance(answer, LLMStageError):
             return RoleAttempt({}, {}, keys[0], problem=CALL_FAILED, error=str(answer))
-    if not readings:
-        return RoleAttempt({}, {}, keys[0], problem=CALL_FAILED, error=str(error))
-    return _merged(run, ask, readings, keys)
+        readings.append(read_answer(ask, entries, ask.choices(answer)))
+    return _merged(run, ask, readings, keys[0])
 
 
-def _merged(
-    run: RolesRun, ask: RoleAsk, readings: Mapping[int, Reading], keys: Sequence[str]
-) -> RoleAttempt:
-    found = list(readings.values())
-    if len(readings) < len(keys):
-        found = [single_ask(found[0], next(at for at in range(len(keys)) if at not in readings))]
+def _merged(run: RolesRun, ask: RoleAsk, readings: Sequence[Reading], key: str) -> RoleAttempt:
     members = {entry.subject: entry.ambiguity.members for entry in ask.entries}
-    agreement = agree(found, members)
+    agreement = agree(readings, members)
     merged = agreement.reading
     failures, findings = _verified(run, ask, merged.stated, merged.contested)
-    return RoleAttempt.merged(agreement, keys[min(readings)], failures, findings)
+    return RoleAttempt.merged(agreement, key, failures, findings)
 
 
 def _verified(

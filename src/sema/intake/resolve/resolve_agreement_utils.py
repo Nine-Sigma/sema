@@ -10,7 +10,7 @@ confidence and both reasons, and count once toward the relation's disagreements.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from sema.intake.roles.eligibility_utils import StatedChoice
 
@@ -62,15 +62,6 @@ def agree(readings: Sequence[Reading], members: Mapping[str, Sequence[str]]) -> 
         disagreed[subject] = tuple(name for name in named if name in offered)
     contested = {**second.contested, **first.contested}
     return Agreement(Reading(stated, reasons, contested), frozenset(stated), disagreed)
-
-
-def single_ask(reading: Reading, failed: int) -> Reading:
-    """The one answer left when ask ``failed`` (0 the first, 1 the reordered) failed its call
-    twice: it settles alone, claims no agreement, and each reason says so."""
-    which = "first" if failed == 0 else "reordered"
-    tag = f"single ask: the {which} ask's call failed twice, so no agreement is claimed"
-    reasons = {subject: f"{tag}; {reason}" for subject, reason in reading.reasons.items()}
-    return replace(reading, reasons=reasons)
 
 
 Answer = tuple[StatedChoice | None, str | None]

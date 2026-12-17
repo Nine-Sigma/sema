@@ -323,9 +323,11 @@ def _misaligned_provider(plain_reply: str) -> MagicMock:
 def test_a_misaligned_answer_is_asked_again_a_bounded_number_of_times(
     tmp_path: Path, plain_aligned: bool
 ) -> None:
-    """The client reads a refused answer as a transient parse error: the structured step
-    is retried up to its attempt limit, then the plain step asks once, then the call fails.
-    The run counts one call for the whole chain."""
+    """With a provider whose structured step raises, the client reads a refused answer as a
+    transient parse error: the structured step is retried up to its attempt limit, then the
+    plain step asks once, then the call fails. A provider that returns the parse error
+    instead of raising makes one structured and one plain request. The run counts one call
+    for the whole chain either way."""
     model = _batch()
     reply = _fresh(model).model_dump_json() if plain_aligned else json.dumps(_misaligned_output())
     provider = _misaligned_provider(reply)

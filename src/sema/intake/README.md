@@ -99,7 +99,9 @@ does not contradict.
   on), each role map and reference ask is made twice, the second time with the columns in
   the relation's seeded order (`resolve/resolve_agreement_utils.py`). Two answers naming the
   same column settle at the lower confidence with `agreement: 2/2`. Answers that differ
-  leave the entry open with both answers ranked and both reasons. A replay follows the
+  leave the entry open with both answers ranked and both reasons. A call of the pair that
+  fails is re-asked once; when it fails again, the ask ends with every entry open, since
+  one answer claims no agreement. A replay follows the
   `agreement` flag in its recording's `recording.json`; a recording without the flag replays
   with one ask.
 - **Row samples.** An approved value ask (`ProfileTools.sample_values`) also returns the
