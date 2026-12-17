@@ -876,3 +876,33 @@ class TestRetryPolicyUnchanged:
         assert len(sleep_times) == 2
         assert sleep_times[0] >= 10.0
         assert sleep_times[1] >= 30.0
+
+
+# ---------------------------------------------------------------------------
+# The stage-error warning names types only; the raised error keeps its text
+# ---------------------------------------------------------------------------
+
+class TestStageErrorWarning:
+    @pytest.mark.parametrize("failure", ["invalid_reply", "transport"])
+    def test_one_warning_with_no_reply_text_or_message(self, failure):
+        from sema.log import logger
+
+        llm = MagicMock()
+        if failure == "invalid_reply":
+            llm.invoke.return_value = MagicMock(content="sentinel-reply-text, not json")
+        else:
+            llm.invoke.side_effect = ConnectionError("sentinel-transport-detail")
+        client = LLMClient(llm, retry_max_attempts=1, use_structured_output="false")
+        lines: list[str] = []
+        handler = logger.add(lambda message: lines.append(str(message)), level="WARNING")
+        try:
+            with pytest.raises(LLMStageError) as exc_info:
+                client.invoke("p", TableSummary, table_ref="cat.sch.tbl", stage_name="judge")
+        finally:
+            logger.remove(handler)
+        (_, step_error), = exc_info.value.step_errors
+        assert len(lines) == 1
+        assert "cat.sch.tbl" in lines[0] and "judge" in lines[0]
+        assert type(step_error).__name__ in lines[0]
+        assert "sentinel" not in lines[0] and str(step_error) not in lines[0]
+        assert "sentinel" in str(exc_info.value)
