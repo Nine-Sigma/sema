@@ -22,9 +22,14 @@ from dataclasses import dataclass
 from sema.intake.resolve.output_models import reference_field
 from sema.intake.resolve.output_models_utils import NONE
 from sema.intake.resolve.resolve_answer_utils import RolesRun
-from sema.intake.resolve.resolve_roles_utils import OpenRole, RoleAsk, ranked_first
+from sema.intake.resolve.resolve_roles_utils import (
+    OpenRole,
+    RoleAsk,
+    open_sections,
+    ranked_first,
+)
 from sema.intake.roles import lexicon
-from sema.intake.roles.eligibility_text_utils import STAGE
+from sema.intake.roles.eligibility_text_utils import SECTION_SUBJECT, STAGE
 from sema.intake.roles.eligibility_utils import (
     SOURCE_CONFIDENCE,
     RoleEligibility,
@@ -76,8 +81,10 @@ def with_ties(entries: Sequence[Ambiguity], bound: Sequence[Ambiguity]) -> list[
 
 
 def _opened(run: RolesRun) -> list[tuple[Ambiguity, RoleEligibility]]:
+    """Open column roles and open sections; a section is a required choice like a role."""
     current = run.roles()
     roles = {subject_of(e): e for e in current.eligibilities if e.subject is None}
+    roles |= open_sections(current)
     return [
         (entry, roles[entry.subject])
         for entry in current.ambiguities
@@ -92,7 +99,7 @@ def _open_optional(run: RolesRun) -> list[_Open]:
     held = {
         (role.relation, column)
         for entry, role in opened
-        if NONE not in entry.members
+        if NONE not in entry.members and role.role != SECTION_SUBJECT
         for column in run.ranked[entry.subject]
     }
     return [
@@ -126,10 +133,10 @@ def _bind(run: RolesRun, found: _Open, choice: str, reason: str) -> Ambiguity:
         stated = stated.model_copy(update={"confidence": 0.0})
     run.accepted[found.entry.subject] = stated
     members = ranked_first(found.entry.members, run.ranked.get(found.entry.subject, ()))
-    update = {
-        "choice": choice, "source": stated.source, "confidence": stated.confidence,
-        "reason": reason, "members": members,
-    }
+    update = dict(
+        choice=choice, source=stated.source, confidence=stated.confidence,
+        reason=reason, members=members,
+    )
     return found.entry.model_copy(update=update)
 
 
