@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from sema.cli_factories import _get_llm
 from sema.intake.calls.ledger import REPLAY_KIND, RunLedger
@@ -110,6 +110,16 @@ def model_calls_for(
     return ModelCalls(client, ledger, registry, run_id, config)
 
 
+def _valid(output_model: type[T], output: object, key: str, where: str) -> T | None:
+    try:
+        return output_model.model_validate(output)
+    except ValidationError as error:
+        count = error.error_count()
+        logger.warning(f"Call {key} in the {where} fails {output_model.__name__} "
+                       f"({count} errors); treated as a miss")
+        return None
+
+
 class ModelCalls:
     def __init__(
         self,
@@ -136,27 +146,34 @@ class ModelCalls:
         return prompt_hash(self._config.model, prompt, output_model.__name__)
 
     def call(self, stage: str, prompt: str, output_model: type[T]) -> T:
-        schema_name = output_model.__name__
-        recorded = self._replay(stage, prompt, schema_name)
+        recorded = self._replay(stage, prompt, output_model)
         if recorded is not None:
-            return output_model.model_validate(recorded)
+            return recorded
         self._check_size(stage, prompt, output_model)
         self._check_budget(stage)
         return self._invoke(stage, prompt, output_model)
 
-    def _replay(self, stage: str, prompt: str, schema_name: str) -> dict[str, object] | None:
-        model = self._config.model
-        recorded = self._ledger.replay(model, prompt, schema_name, stage=stage)
-        if recorded is not None:
-            return recorded
+    def _replay(self, stage: str, prompt: str, output_model: type[T]) -> T | None:
+        """A stored answer that fails its output model is a miss, so the call is made again
+        and only a valid answer is kept."""
+        model, schema_name = self._config.model, output_model.__name__
         key = prompt_hash(model, prompt, schema_name)
+        recorded = self._ledger.recorded(model, prompt, schema_name)
+        if recorded is not None:
+            answer = _valid(output_model, recorded, key, "run ledger")
+            if answer is not None:
+                self._ledger.event(stage, REPLAY_KIND, call_payload(key, model, schema_name))
+            return answer
         recording = read_recording(self._config.recordings_dir, key)
         if recording is None:
             return None
         output = recording["output"]
+        answer = _valid(output_model, output, key, "recording")
+        if answer is None:
+            return None
         self._ledger.record_call(model, prompt, schema_name, output, recording["tokens"])
         self._ledger.event(stage, REPLAY_KIND, call_payload(key, model, schema_name))
-        return dict(output)
+        return answer
 
     def _check_size(self, stage: str, prompt: str, output_model: type[BaseModel]) -> None:
         tokens = prompt_tokens(prompt, output_model)
