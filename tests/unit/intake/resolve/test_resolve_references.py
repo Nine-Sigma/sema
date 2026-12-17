@@ -42,6 +42,10 @@ from tests.unit.intake.structure_env import fresh_tools
 pytestmark = pytest.mark.unit
 
 PROMPT_VERSION = "# prompt: roles v2"
+LIST_RULE = (
+    "- Fill `confidences` and `reasons` with one item per field, in field order. A list of any\n"
+    "  other length fails the whole answer.\n"
+)
 DOMAIN = "domain"
 SUBJECT = f"{relation(DICTIONARY)}.{DOMAIN}.{SLANT}"
 
@@ -107,6 +111,7 @@ def test_open_domain_entry_is_settled_by_one_reference_call(
     assert set(enum_of(model, field)) == {"ribs", "fens", "none"}
     assert ABSTAIN in model.model_json_schema()["properties"][field]["enum"]
     assert prompt.splitlines()[0] == PROMPT_VERSION
+    assert LIST_RULE in prompt and "_reason`" not in prompt
     assert lines_with(prompt, SLANT, DOMAIN)
     assert lines_with(prompt, "Coded by the ribs list or by the fens list")
     chosen = _entry(result)

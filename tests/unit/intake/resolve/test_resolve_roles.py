@@ -290,6 +290,7 @@ def test_column_info_prompt_holds_schema_text_and_no_non_schema_value(
     allowed, column_text, dataset_text = schema_text(env, first, tmp_path)
 
     assert prompt.splitlines()[0] == PROMPT_VERSION
+    assert "`<field>_reason`" in prompt and "`confidences`" not in prompt
     assert column_text in prompt
     assert dataset_text in prompt
     values = {value for value in code_table_values(env) if value not in allowed}

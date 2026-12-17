@@ -22,6 +22,7 @@ from sema.intake.resolve.output_models import (
     role_map_model,
     structure_batch_model,
 )
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from sema.intake.structure.shapes import TEMPLATES
 
 pytestmark = pytest.mark.unit
@@ -206,11 +207,14 @@ ROLES = {"code": ["key_col", "label_col"], "display": ["label_col", "notes_col"]
 ROLE_MODEL = create_model("TermRoles", code=(str, ...), display=(str, ...))
 
 
-def test_role_map_model_has_one_string_field_per_role() -> None:
+def test_role_map_model_has_one_string_field_and_one_reason_per_role() -> None:
     model = role_map_model({"code_lists": ROLE_MODEL})
-    assert model.__name__ == "RoleMapTermRoles_v1"
+    assert model.__name__ == "RoleMapTermRoles_v2"
     properties = model.model_json_schema()["properties"]
-    for field in ("role_code", "role_display"):
+    assert list(properties) == [
+        "role_code", "role_code_reason", "role_display", "role_display_reason",
+    ]
+    for field in properties:
         assert properties[field]["type"] == "string" and "enum" not in properties[field]
 
 
@@ -218,14 +222,17 @@ def test_role_map_model_takes_any_column_and_requires_every_field() -> None:
     model = role_map_model({"code_lists": ROLE_MODEL})
     valid = {
         "role_code": "key_col",
+        "role_code_reason": "unique",
         "role_display": "label_col",
-        "confidences": [0.9, 0.8],
-        "reasons": ["unique", "text"],
+        "role_display_reason": "text",
     }
     model.model_validate(valid)
     model.model_validate({**valid, "role_code": "notes_col"})
+    for missing in ("role_display", "role_display_reason"):
+        with pytest.raises(ValidationError):
+            model.model_validate({k: v for k, v in valid.items() if k != missing})
     with pytest.raises(ValidationError):
-        model.model_validate({k: v for k, v in valid.items() if k != "role_display"})
+        model.model_validate({**valid, "confidences": [0.9, 0.8], "reasons": ["a", "b"]})
 
 
 COLUMNS = ["_col_0", "_col_1", "_col_2"]
@@ -344,7 +351,7 @@ def test_entry_choices_pairs_each_entry_with_its_confidence_and_reason() -> None
     [([0.9], ["a", "b"]), ([0.9, 0.1], ["a"]), ([0.9, 0.1, 0.5], ["a", "b", "c"])],
     ids=["short_confidences", "short_reasons", "long_both"],
 )
-@pytest.mark.parametrize("batch", ["structure", "role_map", "references"])
+@pytest.mark.parametrize("batch", ["structure", "references"])
 def test_a_batch_answer_whose_lists_do_not_match_its_fields_is_refused(
     confidences: list[float], reasons: list[str], batch: str,
 ) -> None:
@@ -354,10 +361,6 @@ def test_a_batch_answer_whose_lists_do_not_match_its_fields_is_refused(
         "structure": (
             structure_batch_model(_batch_entries(2)),
             {"entry_0": "member_0_a", "entry_1": "abstain"},
-        ),
-        "role_map": (
-            role_map_model({"code_lists": ROLE_MODEL}),
-            {"role_code": "key_col", "role_display": "none"},
         ),
         "references": (
             references_model([["t_a", "t_b"], ["t_c"]]),
@@ -384,18 +387,30 @@ def test_entry_choices_pair_each_choice_with_its_confidence_and_reason() -> None
 def test_role_map_choices_reads_each_role_in_order() -> None:
     model = role_map_model({"code_lists": ROLE_MODEL})
     answer = model.model_validate(
-        {"role_code": "key_col", "role_display": "none",
-         "confidences": [0.9, 0.2], "reasons": ["unique", "no text column"]},
+        {"role_code": "key_col", "role_code_reason": "unique",
+         "role_display": "none", "role_display_reason": "no text column"},
     )
     fields = [role_field(role) for role in ROLES]
+    ordinal = SOURCE_CONFIDENCE["model"]
+    assert ordinal < SOURCE_CONFIDENCE["lexicon"]
     assert role_map_choices(answer, fields) == [
-        ("key_col", 0.9, "unique"),
-        ("none", 0.2, "no text column"),
+        ("key_col", ordinal, "unique"),
+        ("none", ordinal, "no text column"),
     ]
 
 
-def test_a_model_over_the_key_cap_is_refused() -> None:
-    roles = {f"role_{index}": (str, ...) for index in range(KEY_CAP)}
-    wide = create_model("WideRoles", **roles)  # type: ignore[call-overload]
+def test_a_role_map_over_the_key_cap_is_refused() -> None:
+    """Each role takes two keys, its column and its reason."""
+    def roles(count: int) -> type[BaseModel]:
+        fields = {f"role_{index}": (str, ...) for index in range(count)}
+        return create_model("WideRoles", **fields)  # type: ignore[call-overload, no-any-return]
+
+    role_map_model({"wide": roles(KEY_CAP // 2)})
     with pytest.raises(ValueError, match="key"):
-        role_map_model({"wide": wide})
+        role_map_model({"wide": roles(KEY_CAP // 2 + 1)})
+
+
+def test_a_role_named_like_another_roles_reason_is_refused() -> None:
+    clash = create_model("ClashRoles", code=(str, ...), code_reason=(str, ...))
+    with pytest.raises(ValueError, match="reason"):
+        role_map_model({"code_lists": clash})
