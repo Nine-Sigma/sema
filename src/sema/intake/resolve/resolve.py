@@ -179,10 +179,7 @@ def _ask(
     except LLMStageError as error:
         logger.warning(f"Structure batch call {key} failed: {error}")
         return _Attempt(None, (), CALL_FAILED, str(error))
-    choices = entry_choices(answer, len(batch))
-    if choices is None:
-        return _Attempt(None, (), MISALIGNED)
-    settlement = settle_choices(batch, choices, key)
+    settlement = settle_choices(batch, entry_choices(answer, len(batch)), key)
     return _Attempt(settlement, _failures(run, settlement))
 
 
@@ -301,10 +298,7 @@ def _ask_roles(
         except LLMStageError as error:
             logger.warning(f"Roles call {key} for {ask.relation} failed: {error}")
             return RoleAttempt({}, {}, key, problem=CALL_FAILED, error=str(error))
-        choices = ask.choices(answer)
-        if choices is None:
-            return RoleAttempt({}, {}, key, problem=MISALIGNED)
-        readings.append(read_answer(ask, entries, choices))
+        readings.append(read_answer(ask, entries, ask.choices(answer)))
     members = {entry.subject: entry.ambiguity.members for entry in ask.entries}
     agreement = agree(readings, members)
     found = agreement.reading

@@ -185,18 +185,18 @@ def layout_model(
     return _build(LAYOUT_PROPOSAL, fields)
 
 
-def entry_choices(answer: BaseModel, count: int) -> list[Choice] | None:
-    """A batch answer's choices in entry order, or None when it failed (lists misaligned)."""
+def entry_choices(answer: BaseModel, count: int) -> list[Choice]:
+    """A batch answer's choices in entry order."""
     return read_choices(answer, [entry_field(index) for index in range(count)])
 
 
-def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice] | None:
-    """A role map's answers in field order, or None when it failed (lists misaligned)."""
+def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
+    """A role map's answers in field order."""
     return read_choices(answer, list(fields))
 
 
-def reference_choices(answer: BaseModel, count: int) -> list[Choice] | None:
-    """A references answer's choices in entry order, or None when it failed."""
+def reference_choices(answer: BaseModel, count: int) -> list[Choice]:
+    """A references answer's choices in entry order."""
     return read_choices(answer, [reference_field(index) for index in range(count)])
 
 

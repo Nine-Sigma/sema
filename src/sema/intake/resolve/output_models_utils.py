@@ -52,15 +52,17 @@ def checked_key_count(name: str, keys: int) -> None:
         raise ValueError(f"{name} has {keys} keys, over the {MAX_SCHEMA_KEYS}-key cap")
 
 
-def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice] | None:
-    """Each field's choice with its confidence and reason, or None for a failed answer.
+def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
+    """Each field's choice with its confidence and reason.
 
-    A strict schema cannot tie the list lengths to the field count, so a length
-    mismatch is read as a failed choice rather than paired by position.
+    A strict schema cannot tie the list lengths to the field count, and a list of another
+    length cannot be paired by position, so each choice is kept at confidence 0.0 for the
+    verifier and the agreement between asks to judge.
     """
+    choices = [str(getattr(answer, field)) for field in fields]
     confidences: list[float] = getattr(answer, "confidences")
     reasons: list[str] = getattr(answer, "reasons")
     if len(confidences) != len(fields) or len(reasons) != len(fields):
-        return None
-    choices = [str(getattr(answer, field)) for field in fields]
+        misaligned = "the answer's reasons did not align with its fields"
+        return [(choice, 0.0, misaligned) for choice in choices]
     return list(zip(choices, confidences, reasons, strict=True))

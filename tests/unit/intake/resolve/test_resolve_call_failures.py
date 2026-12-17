@@ -371,7 +371,7 @@ def test_structure_failed_choice_is_still_re_asked_once(
     assert len(set(watch.keys())) == 2
 
 
-def test_structure_misaligned_answer_keeps_its_choices_at_zero(
+def test_structure_misaligned_answer_reaches_the_verifier(
     structure_conflict: Source, tmp_path: Path
 ) -> None:
     client = misaligned()
@@ -379,9 +379,9 @@ def test_structure_misaligned_answer_keeps_its_choices_at_zero(
 
     _, result = resolved_structure(structure_conflict, watch, tmp_path)
 
-    model_settled = [a for a in result.ambiguities if a.source == "model"]
-    assert model_settled, [a.reason for a in result.ambiguities]
-    assert {a.confidence for a in model_settled} == {0.0}
+    # The choices reach the verifier, so the entries open on its checks, not on the lists.
+    reasons = [a.reason or "" for a in result.ambiguities]
+    assert reasons and all("precedence_applied" in reason for reason in reasons), reasons
 
 
 def test_structure_re_ask_keys_do_not_depend_on_the_run_id(

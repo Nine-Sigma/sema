@@ -119,7 +119,7 @@ class RoleAsk:
             for name, key, role in role_map_fields(models)
         ]
 
-    def choices(self, answer: BaseModel) -> list[Choice] | None:
+    def choices(self, answer: BaseModel) -> list[Choice]:
         if self.references:
             return reference_choices(answer, len(self.entries))
         return role_map_choices(answer, [found.field for found in self.fields()])
