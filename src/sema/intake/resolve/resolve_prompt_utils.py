@@ -229,7 +229,10 @@ def _reasoning_rule(references: bool) -> str:
             "- Fill `confidences` and `reasons` with one item per field, in field order."
             " A list of any\n  other length fails the whole answer."
         )
-    return "- Fill each `<field>_reason` field with the reason for that field's answer."
+    return (
+        "- Each `<field>_reason` field is not a role and names no column: fill it with the"
+        " reason for\n  that field's answer."
+    )
 
 
 def fitted(
