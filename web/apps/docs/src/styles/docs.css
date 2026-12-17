@@ -1,0 +1,119 @@
+@import "@sema/design/theme.css";
+
+:root {
+  --docs-surface: #0f1424;
+  --docs-surface-raised: #141a2e;
+  --docs-code-bg: #0c1020;
+  --docs-amber-soft: rgba(229, 162, 58, 0.10);
+  --docs-blue-soft: rgba(143, 176, 214, 0.10);
+  --scroll-pad: 80px;
+}
+
+[data-theme="light"] {
+  --docs-surface: #eae8e0;
+  --docs-surface-raised: #e3e0d6;
+  --docs-code-bg: #e7e5dc;
+  --docs-amber-soft: rgba(143, 94, 18, 0.08);
+  --docs-blue-soft: rgba(62, 106, 153, 0.08);
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.doc-prose p {
+  margin-top: 0;
+  margin-bottom: 1.15rem;
+  color: var(--ink);
+  opacity: 0.92;
+  font-size: 0.985rem;
+  line-height: 1.72;
+}
+
+.doc-prose code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.14rem 0.38rem;
+  background: var(--docs-surface-raised);
+  border: 1px solid var(--rule);
+  color: var(--accent);
+}
+
+.doc-prose pre {
+  background: var(--docs-code-bg);
+  border: 1px solid var(--rule);
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.doc-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  margin: 1.5rem 0;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.doc-table th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--docs-surface);
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.doc-table td {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+  line-height: 1.55;
+}
+
+.doc-table tr:last-child td {
+  border-bottom: none;
+}
+
+.doc-figure {
+  margin: 1.75rem 0;
+  border: 1px solid var(--rule);
+  background: #0a0d19;
+}
+
+.doc-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.doc-figure figcaption {
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--rule);
+  background: var(--docs-surface);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
