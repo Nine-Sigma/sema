@@ -145,7 +145,8 @@ def test_agreeing_answers_settle_with_the_lower_confidence_and_two_of_two(
 def test_differing_answers_stay_open_with_both_and_count_one_disagreement(
     scene: Scenario,
 ) -> None:
-    result, _ = resolve_under(scene, asking(AGREED, DIFFERING))
+    # The required split's tie ask (S1 B4) fails here, so the split stays as the asks left it.
+    result, _ = resolve_under(scene, _failing_after(asking(AGREED, DIFFERING), answered=2))
 
     entry = subject_entry(result, f"{WIDE}.name")
     assert (entry.choice, entry.source) == (None, None), entry
