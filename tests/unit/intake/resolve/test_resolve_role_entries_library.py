@@ -89,14 +89,16 @@ def _by_relation(roles: Any, structure: Any) -> dict[str, list[Any]]:
 
 
 def test_library_lists_the_colliding_and_section_entries(library: Library) -> None:
-    """The fixture still holds the three recorded misses before any model call."""
+    """The fixture still holds the two status misses before any model call; the data
+    element relation fills ``concepts``, so each concept list is a code list by code."""
     _, structure, roles = library
     grouped = _by_relation(roles, structure)
 
     statuses = [a.subject for a in grouped[DATA_ELEMENT] if a.subject.endswith(".status")]
     assert len(statuses) == 2
     for relation in CONCEPT_LISTS:
-        assert f"{relation}.section" in {a.subject for a in grouped[relation]}
+        listed = entry(roles, f"{relation}.section")
+        assert (listed.choice, listed.source) == ("code_lists", "code"), relation
 
 
 def test_library_open_entries_each_get_a_map_field_offering_their_own_members(

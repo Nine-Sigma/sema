@@ -313,12 +313,15 @@ def test_stated_section_choice_settles_the_binding(
 
     result, _ = resolved(source, structure, roles, client, tmp_path)
 
-    for relation in (LOOSE, PLAIN):
-        listed = entry(result, f"{relation}.section")
-        assert (listed.choice, listed.source) == (CONCEPTS, "model"), relation
-        assert listed.call_key is not None
-        (bound,) = [e for e in result.structure.bound if relation in e.binding.relations]
-        assert bound.binding.section == CONCEPTS
+    listed = entry(result, f"{LOOSE}.section")
+    assert (listed.choice, listed.source) == (CONCEPTS, "model")
+    assert listed.call_key is not None
+    sections = {e.binding.relations[0]: e.binding.section for e in result.structure.bound}
+    assert sections[LOOSE] == CONCEPTS
+    # `concepts` takes one binding, so the other list is a code list by code.
+    assert (entry(result, f"{PLAIN}.section").source, sections[PLAIN]) == (
+        "code", f"{CODE_LISTS}.{PLAIN.rpartition('.')[2]}"
+    )
 
 
 def test_abstained_section_stays_open_with_the_models_reason(
