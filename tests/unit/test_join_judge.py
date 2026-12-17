@@ -325,3 +325,30 @@ def test_a_judge_failure_logs_one_warning_with_the_type_and_not_the_message() ->
         logger.remove(handler)
     assert _shape(out) == [_tier_1()]
     assert len(lines) == 1 and "RuntimeError" in lines[0] and "secret-detail" not in lines[0]
+
+
+def _repeating_pair() -> Any:
+    """Two referencing columns that normalize equal (`member id`, `member_id`) against one
+    referenced `member_id`: both offered under the referenced name."""
+    from sema.engine.join_judge import SharedColumn, TablePair
+
+    column = SharedColumn("member_id", "VARCHAR", 800, 800, 700, 700, 1.0, 1.0)
+    return TablePair("alpha", 800, "beta", 4000, [column, column], [])
+
+
+def test_a_prompt_formatting_bug_raises_and_asks_no_model() -> None:
+    from sema.engine.join_judge import SharedColumn, TablePair
+
+    column = SharedColumn("shared_ref", "VARCHAR", 1, 1, 1, 1, 1.0, 1.0)
+    pair = TablePair("alpha", None, "beta", 60000, [column], [])  # type: ignore[arg-type]
+    client = MagicMock()
+    with pytest.raises(TypeError):
+        _judge(client).decide(pair)
+    assert client.invoke.call_count == 0
+
+
+def test_repeated_offered_names_give_the_floor(path: str) -> None:
+    twice = {"verdicts": [{"column": "member_id", "verdict": "join", "reason": "r"}] * 2}
+    client = _client(twice, path)
+    assert _judge(client).decide(_repeating_pair()) is None
+    assert _calls(client) == 0
