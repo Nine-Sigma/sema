@@ -26,8 +26,13 @@ def test_an_unclosed_fence_runs_to_the_end_of_the_reply(reply: str) -> None:
         ("Query:\n```sql\nSELECT 1\n```\nIt counts rows.", "SELECT 1"),
         ("```sql\nSELECT 1\n```\n\n```sql\nSELECT 2\n```", "SELECT 1"),
         ("SELECT a FROM t", "SELECT a FROM t"),
+        ("SELECT a FROM t\n```", "SELECT a FROM t\n```"),
+        ("```sql\n```", ""),
     ],
-    ids=["closed-sql-tag", "closed-bare", "closed-with-prose", "first-of-two", "no-fence"],
+    ids=[
+        "closed-sql-tag", "closed-bare", "closed-with-prose", "first-of-two", "no-fence",
+        "lone-closer", "closed-empty",
+    ],
 )
 def test_closed_fences_and_bare_sql_keep_their_reading(reply: str, expected: str) -> None:
     assert _extract_sql(reply) == expected
