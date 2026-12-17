@@ -150,6 +150,13 @@ def record_in(directory: Path, prompt: str, output: BaseModel, tokens: int = 150
     )
 
 
+def record_raw(
+    directory: Path, schema_name: str, output: dict[str, Any], prompt: str = PROMPT
+) -> str:
+    """Write a call record whose output no model validated, as an old recording may hold."""
+    return RunLedger(directory).record_call(MODEL, prompt, schema_name, output, 1500)
+
+
 def files_under(directory: Path) -> list[str]:
     return sorted(str(p.relative_to(directory)) for p in directory.rglob("*") if p.is_file())
 
