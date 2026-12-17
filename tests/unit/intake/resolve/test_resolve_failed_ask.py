@@ -1,16 +1,13 @@
-"""A failed role-map call of the agreement pair is re-asked once; one answer can settle (S1 B3).
+"""A failed role-map call of the agreement pair is re-asked once; one answer never settles (S1).
 
 Pinned contract, over invented relations and a mocked model:
 
 - Under agreement a role map is asked twice. A call of the pair that exhausts the client's
   chain is re-asked once with the same prompt, so the same call key.
-- When the re-ask fails too, the other ask's answer settles alone through the verifier, at
-  its own confidence. No agreement is claimed, and the reason says it is a single-ask
-  settlement.
-- When both asks fail twice, every role stays open as before.
+- When the re-ask fails too, the ask ends and every role stays open: one order's answer
+  claims no agreement, so it settles nothing, and no later order is asked.
 - A budget refusal is never re-asked and settles nothing.
-- A reference or tie ask is re-asked the same way, but one answer never settles it alone:
-  the verifier proves nothing on a reference-shaped answer.
+- A reference or tie ask is re-asked the same way and never settles from one answer.
 """
 
 from __future__ import annotations
@@ -41,7 +38,6 @@ from tests.unit.intake.role_map_env import Scenario, chosen, subject_entry
 pytestmark = pytest.mark.unit
 
 ANSWER = Ask(answers_for(WIDE_COLUMNS), 0.8, "the label column reads as names")
-SINGLE = "single ask"
 
 
 @pytest.fixture(autouse=True)
@@ -75,11 +71,6 @@ def _prompts(client: MagicMock) -> list[str]:
     return [str(call.args[0]) for call in client.invoke.call_args_list]
 
 
-def _key(wired: Any, client: MagicMock, call: int) -> str:
-    args = client.invoke.call_args_list[call - 1].args
-    return str(wired.calls.call_key(args[0], args[1]))
-
-
 def test_a_failed_call_of_the_pair_is_re_asked_once_with_the_same_prompt(
     scene: Scenario,
 ) -> None:
@@ -96,59 +87,32 @@ def test_a_failed_call_of_the_pair_is_re_asked_once_with_the_same_prompt(
     assert agreement_of(subject_entry(result, f"{WIDE}.name")) == "2/2"
 
 
-def test_a_twice_failed_second_ask_settles_from_the_first_answer(scene: Scenario) -> None:
+def _left_open(result: Any) -> None:
+    for role in ("concept_id", "name"):
+        entry = subject_entry(result, f"{WIDE}.{role}")
+        assert (entry.choice, entry.source, entry.agreement) == (None, None, None), entry
+        assert entry.reason is not None and "failed" in entry.reason, entry.reason
+
+
+def test_a_twice_failed_second_ask_leaves_every_role_open(scene: Scenario) -> None:
     client = _failing_on(asking(ANSWER), {2, 3})
 
-    result, wired = resolve_under(scene, client)
+    result, _ = resolve_under(scene, client)
 
     assert client.invoke.call_count == 3
-    name = chosen(result, WIDE, "name")
-    assert (name.choice, name.source, name.confidence) == ("quax", "model", 0.8), name
-    entry = subject_entry(result, f"{WIDE}.name")
-    assert (entry.choice, entry.source, entry.agreement) == ("quax", "model", None), entry
-    assert entry.call_key == _key(wired, client, 1)
-    assert entry.reason is not None and SINGLE in entry.reason, entry.reason
-    assert ANSWER.reason in entry.reason, entry.reason
-    assert chosen(result, WIDE, "concept_id").choice == "zorb"
+    _left_open(result)
 
 
-def test_a_twice_failed_first_ask_settles_from_the_second_answer(scene: Scenario) -> None:
+def test_a_twice_failed_first_ask_leaves_every_role_open_and_asks_no_more(
+    scene: Scenario,
+) -> None:
     client = _failing_on(asking(ANSWER), {1, 2})
 
-    result, wired = resolve_under(scene, client)
+    result, _ = resolve_under(scene, client)
 
     prompts = _prompts(client)
-    assert len(prompts) == 3, len(prompts)
-    assert prompts[0] == prompts[1] != prompts[2]
-    entry = subject_entry(result, f"{WIDE}.name")
-    assert (entry.choice, entry.source, entry.agreement) == ("quax", "model", None), entry
-    assert entry.call_key == _key(wired, client, 3)
-    assert entry.reason is not None and SINGLE in entry.reason, entry.reason
-
-
-def test_a_single_answer_still_goes_through_the_verifier(scene: Scenario) -> None:
-    """Two roles on one column fail a check; a single answer is not settled past it."""
-    same = Ask({"concept_id": "zorb", "name": "zorb"}, 0.8, "one column for both")
-    client = _failing_on(asking(same), {2, 3, 5, 6})
-
-    result, _ = resolve_under(scene, client)
-
-    assert client.invoke.call_count == 6
-    for role in ("concept_id", "name"):
-        entry = subject_entry(result, f"{WIDE}.{role}")
-        assert (entry.choice, entry.source) == (None, None), entry
-
-
-def test_both_asks_failing_twice_leave_the_roles_open(scene: Scenario) -> None:
-    client = _failing_on(asking(ANSWER), range(1, 100))
-
-    result, _ = resolve_under(scene, client)
-
-    assert client.invoke.call_count == 4
-    for role in ("concept_id", "name"):
-        entry = subject_entry(result, f"{WIDE}.{role}")
-        assert (entry.choice, entry.source) == (None, None), entry
-        assert entry.reason is not None and "failed" in entry.reason, entry.reason
+    assert len(prompts) == 2 and prompts[0] == prompts[1], len(prompts)
+    _left_open(result)
 
 
 def test_a_budget_refusal_is_not_re_asked_and_settles_nothing(scene: Scenario) -> None:
