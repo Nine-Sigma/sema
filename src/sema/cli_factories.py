@@ -12,6 +12,7 @@ from sema.cli_factories_utils import (
     expand_cache_dir,
     sentence_transformers_prefetch_hint,
 )
+from sema.log import logger
 from sema.models.config import (
     EmbeddingConfig,
     LLMConfig,
@@ -65,13 +66,15 @@ def _force_databricks_auth() -> None:
     try:
         WorkspaceClient().current_user.me()
     except Exception as exc:
+        # The SDK's text carries its config (host, profile); only the error type is kept.
         raise DatabricksProviderAuthError(
             "Databricks SDK could not resolve credentials. Set "
             "DATABRICKS_HOST and DATABRICKS_TOKEN, or configure "
             "DATABRICKS_CONFIG_PROFILE to select a ~/.databrickscfg profile. "
             "See the Databricks SDK default auth chain for other options "
-            f"(OAuth, service principal). Underlying error: {exc}"
-        ) from exc
+            f"(OAuth, service principal). Underlying error: {type(exc).__name__}"
+        ) from None
+    logger.info("Databricks credentials resolved")
 
 
 def _build_databricks_llm(llm_config: LLMConfig) -> Any:

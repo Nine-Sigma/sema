@@ -46,6 +46,8 @@ def cli() -> None:
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("openai").setLevel(logging.WARNING)
     logging.getLogger("databricks.sql").setLevel(logging.WARNING)
+    # The SDK logs each ~/.databrickscfg profile it loads, by name, at INFO.
+    logging.getLogger("databricks.sdk").setLevel(logging.WARNING)
 
 
 @cli.command()

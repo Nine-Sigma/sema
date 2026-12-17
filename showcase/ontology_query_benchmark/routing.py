@@ -30,7 +30,7 @@ def require_host(host: str, routing: Routing) -> str:
     text = (host or "").strip().rstrip("/").lower()
     normalized = text if "://" in text else f"https://{text}"
     if normalized != routing.host:
-        raise RoutingError(f"resolved host {host!r} is not the pinned host {routing.host}")
+        raise RoutingError("the resolved host is not the profile's pinned host")
     return routing.host
 
 
@@ -84,9 +84,7 @@ def require_clean_process(
             raise RoutingError(f"DATABRICKS_HOST: {exc}") from exc
     profile = environ.get("DATABRICKS_CONFIG_PROFILE")
     if profile is not None and profile != routing.databricks_profile:
-        raise RoutingError(
-            f"DATABRICKS_CONFIG_PROFILE={profile!r} is not {routing.databricks_profile}"
-        )
+        raise RoutingError("DATABRICKS_CONFIG_PROFILE is not the profile's pinned profile")
 
 
 def _require_provider_only(environ: Mapping[str, str], provider: str) -> None:
