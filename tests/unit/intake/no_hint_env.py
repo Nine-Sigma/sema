@@ -277,9 +277,9 @@ KEYS_MOVED_REASON = (
     " stays and the leg waits for Dean"
 )
 A2_TWIN_UNRECORDED = (
-    "the a2 recording holds 2 role answers with 13 confidences for 12 fields; since S1 B1"
-    " (2026-12-16) keeps such an answer, its shuffled twin is a new call the recording lacks,"
-    " so the leg waits for Dean's re-record"
+    "the a2 recording holds 2 role answers with 13 confidences for 12 fields; since S1"
+    " (2026-12-17) such an answer fails its output model, so its replay is a miss that"
+    " reaches the provider, and the leg waits for Dean's re-record"
 )
 A1_TIE_UNRECORDED = (
     "the a1 recording holds 1 required role the two asks split between 2 columns; since S1"

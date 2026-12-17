@@ -6,7 +6,7 @@ Pinned contract, over invented relations and a mocked model:
   chain is re-asked once with the same prompt, so the same call key.
 - When the re-ask fails too, the other ask's answer settles alone through the verifier, at
   its own confidence. No agreement is claimed, and the reason says it is a single-ask
-  settlement, also when that answer's lists did not align and it was read at 0.0.
+  settlement.
 - When both asks fail twice, every role stays open as before.
 - A budget refusal is never re-asked and settles nothing.
 - A reference or tie ask is re-asked the same way, but one answer never settles it alone:
@@ -71,17 +71,6 @@ def _failing_on(client: MagicMock, failed: Collection[int]) -> MagicMock:
     return client
 
 
-def _one_confidence_short(client: MagicMock) -> MagicMock:
-    answer = client.invoke.side_effect
-
-    def _invoke(prompt: str, output_model: Any, **kwargs: Any) -> Any:
-        full = answer(prompt, output_model, **kwargs).model_dump()
-        return output_model(**{**full, "confidences": full["confidences"][:-1]})
-
-    client.invoke.side_effect = _invoke
-    return client
-
-
 def _prompts(client: MagicMock) -> list[str]:
     return [str(call.args[0]) for call in client.invoke.call_args_list]
 
@@ -135,20 +124,6 @@ def test_a_twice_failed_first_ask_settles_from_the_second_answer(scene: Scenario
     assert (entry.choice, entry.source, entry.agreement) == ("quax", "model", None), entry
     assert entry.call_key == _key(wired, client, 3)
     assert entry.reason is not None and SINGLE in entry.reason, entry.reason
-
-
-def test_a_single_answer_whose_lists_did_not_align_says_so_at_zero_confidence(
-    scene: Scenario,
-) -> None:
-    client = _failing_on(_one_confidence_short(asking(ANSWER)), {2, 3})
-
-    result, _ = resolve_under(scene, client)
-
-    name = chosen(result, WIDE, "name")
-    assert (name.choice, name.source, name.confidence) == ("quax", "model", 0.0), name
-    reason = subject_entry(result, f"{WIDE}.name").reason
-    assert reason is not None and SINGLE in reason, reason
-    assert "did not align" in reason and "0.0" in reason, reason
 
 
 def test_a_single_answer_still_goes_through_the_verifier(scene: Scenario) -> None:

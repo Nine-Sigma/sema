@@ -16,6 +16,7 @@ from sema.intake.resolve.output_models import (
     choice_model,
     entry_choices,
     layout_model,
+    references_model,
     role_field,
     role_map_choices,
     role_map_model,
@@ -32,7 +33,6 @@ FREE_TEXT_FIELDS = frozenset({"reason", "reasons"})
 FREE_TEXT_PREFIX = "role_"
 VERSIONED_NAME = re.compile(r"_v\d+$")
 TEMPLATE_IDS = [template.ID for template in TEMPLATES]
-MISALIGNED_REASON = "the answer's reasons did not align with its fields"
 
 
 def _pydantic_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -344,17 +344,40 @@ def test_entry_choices_pairs_each_entry_with_its_confidence_and_reason() -> None
     [([0.9], ["a", "b"]), ([0.9, 0.1], ["a"]), ([0.9, 0.1, 0.5], ["a", "b", "c"])],
     ids=["short_confidences", "short_reasons", "long_both"],
 )
-def test_entry_choices_keep_each_choice_at_zero_when_the_lists_do_not_match_the_entries(
-    confidences: list[float], reasons: list[str],
+@pytest.mark.parametrize("batch", ["structure", "role_map", "references"])
+def test_a_batch_answer_whose_lists_do_not_match_its_fields_is_refused(
+    confidences: list[float], reasons: list[str], batch: str,
 ) -> None:
+    """A strict schema cannot tie the list lengths to the field count, so the model
+    refuses the answer; the call path treats it as a parse failure."""
+    model, fields = {
+        "structure": (
+            structure_batch_model(_batch_entries(2)),
+            {"entry_0": "member_0_a", "entry_1": "abstain"},
+        ),
+        "role_map": (
+            role_map_model({"code_lists": ROLE_MODEL}),
+            {"role_code": "key_col", "role_display": "none"},
+        ),
+        "references": (
+            references_model([["t_a", "t_b"], ["t_c"]]),
+            {"reference_0": "t_a", "reference_1": "abstain"},
+        ),
+    }[batch]
+    model.model_validate({**fields, "confidences": [0.9, 0.1], "reasons": ["a", "b"]})
+    with pytest.raises(ValidationError, match="fields"):
+        model.model_validate({**fields, "confidences": confidences, "reasons": reasons})
+
+
+def test_entry_choices_pair_each_choice_with_its_confidence_and_reason() -> None:
     model = structure_batch_model(_batch_entries(2))
     answer = model.model_validate(
         {"entry_0": "member_0_a", "entry_1": "abstain",
-         "confidences": confidences, "reasons": reasons},
+         "confidences": [0.9, 0.1], "reasons": ["one relation fits", "no template fits"]},
     )
     assert entry_choices(answer, 2) == [
-        ("member_0_a", 0.0, MISALIGNED_REASON),
-        ("abstain", 0.0, MISALIGNED_REASON),
+        ("member_0_a", 0.9, "one relation fits"),
+        ("abstain", 0.1, "no template fits"),
     ]
 
 
@@ -368,11 +391,6 @@ def test_role_map_choices_reads_each_role_in_order() -> None:
     assert role_map_choices(answer, fields) == [
         ("key_col", 0.9, "unique"),
         ("none", 0.2, "no text column"),
-    ]
-    short = model.model_validate({**answer.model_dump(), "reasons": ["unique"]})
-    assert role_map_choices(short, fields) == [
-        ("key_col", 0.0, MISALIGNED_REASON),
-        ("none", 0.0, MISALIGNED_REASON),
     ]
 
 

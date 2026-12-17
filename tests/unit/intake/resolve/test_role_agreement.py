@@ -26,6 +26,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 from tests.unit.intake.model_calls_env import intake_config, wired_run
 from tests.unit.intake.resolve_roles_env import DICTIONARY, REFERENCE_TABLES, Synthetic
@@ -349,27 +350,33 @@ def test_a_column_one_tie_binds_is_not_bound_again(tmp_path: Path) -> None:
     assert _settled(result, "sensitive")[:2] == ("none", "code")
 
 
-def _one_confidence_short(client: MagicMock) -> MagicMock:
+def _misaligned_first(client: MagicMock) -> MagicMock:
+    """The first invoke's answer lists one confidence short and fails its model, so the
+    call fails as the real client's chain does; every later invoke answers in full."""
     answer = client.invoke.side_effect
+    count = [0]
 
     def _invoke(prompt: str, output_model: Any, **kwargs: Any) -> Any:
+        count[0] += 1
         full = answer(prompt, output_model, **kwargs).model_dump()
-        return output_model(**{**full, "confidences": full["confidences"][:-1]})
+        if count[0] > 1:
+            return output_model(**full)
+        try:
+            return output_model(**{**full, "confidences": full["confidences"][:-1]})
+        except ValidationError as error:
+            raise LLMStageError("", "intake", [("structured_output", error)]) from error
 
     client.invoke.side_effect = _invoke
     return client
 
 
-def test_a_misaligned_answer_whose_check_drops_a_choice_reaches_the_settling(
-    tmp_path: Path,
-) -> None:
-    """Two optional roles on one column fail ``one_role_per_column`` in a misaligned answer;
-    once read, both drop to the settling, which binds the proved one and ``none``."""
-    both = Ask({**KEYS, "status": "vex", "sensitive": "vex"}, 0.9, "one")
-    client = _one_confidence_short(asking(both))
+def test_a_misaligned_answer_is_re_asked_once_and_the_re_ask_settles(scene: Scenario) -> None:
+    client = _misaligned_first(asking(AGREED))
 
-    result = _resolved_reading_values(_ties(tmp_path), client)
+    result, _ = resolve_under(scene, client)
 
-    assert _settled(result, "status")[:2] == ("vex", "code")
-    assert _settled(result, "sensitive")[:2] == ("none", "code")
+    assert client.invoke.call_count == 3
+    name = chosen(result, WIDE, "name")
+    assert (name.choice, name.source) == (WIDE_COLUMNS[1], "model"), name
+    assert agreement_of(subject_entry(result, f"{WIDE}.name")) == "2/2"
 
