@@ -19,7 +19,9 @@ LOCATOR_COLUMN = f"{LOADER_COLUMN_PREFIX}locator"
 LOCATOR_ROW_SEPARATOR = "!"
 SHEET_SEPARATOR = "__"
 
-Medium = Literal["tabular", "semsql", "dictionary", "athena", "database", "warehouse"]
+Medium = Literal[
+    "tabular", "semsql", "dictionary", "athena", "database", "json", "warehouse"
+]
 LocatorKind = Literal["row", "relation"]
 Columns = tuple[tuple[str, str], ...]
 
