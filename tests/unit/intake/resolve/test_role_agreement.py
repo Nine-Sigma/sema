@@ -345,3 +345,29 @@ def test_a_column_one_tie_binds_is_not_bound_again(tmp_path: Path) -> None:
 
     assert _settled(result, "status")[:2] == ("vex", "code")
     assert _settled(result, "sensitive")[:2] == ("none", "code")
+
+
+def _one_confidence_short(client: MagicMock) -> MagicMock:
+    answer = client.invoke.side_effect
+
+    def _invoke(prompt: str, output_model: Any, **kwargs: Any) -> Any:
+        full = answer(prompt, output_model, **kwargs).model_dump()
+        return output_model(**{**full, "confidences": full["confidences"][:-1]})
+
+    client.invoke.side_effect = _invoke
+    return client
+
+
+def test_a_misaligned_answer_whose_check_drops_a_choice_reaches_the_settling(
+    tmp_path: Path,
+) -> None:
+    """Two optional roles on one column fail ``one_role_per_column`` in a misaligned answer;
+    once read, both drop to the settling, which binds the proved one and ``none``."""
+    both = Ask({**KEYS, "status": "vex", "sensitive": "vex"}, 0.9, "one")
+    client = _one_confidence_short(asking(both))
+
+    result = _resolved_reading_values(_ties(tmp_path), client)
+
+    assert _settled(result, "status")[:2] == ("vex", "code")
+    assert _settled(result, "sensitive")[:2] == ("none", "code")
+
