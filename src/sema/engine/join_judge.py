@@ -110,12 +110,14 @@ class JoinJudge:
         return """Two tables of one warehouse share columns of the same name. For each shared
 column, decide whether a value it holds in one table names the same thing as the equal value in
 the other table, so that the column joins the two tables, or whether the values are equal by
-coincidence.
+coincidence. Also reject a column whose value identifies a record or entity only
+together with other columns, as one component of a compound identifier: on its own it cannot
+join the two tables.
 
 Answer with one verdict for each shared column listed below, and for no other:
 - column: the shared column's name, as listed.
 - verdict: join when equal values name the same thing in both tables; reject when they are equal
-  by coincidence.
+  by coincidence, or when the column is only one component of a compound identifier.
 - reason: one sentence, at most 300 characters.
 
 Read the table and column names and the counts: for each table, the column's non-NULL rows and
