@@ -313,6 +313,15 @@ def test_the_prompt_states_the_pair_its_counts_and_its_other_joins() -> None:
     assert "example" not in prompt.lower()
 
 
+def test_the_instructions_reject_a_compound_identifier_component_as_a_class() -> None:
+    from sema.engine.join_judge import JoinJudge
+
+    text = JoinJudge._instructions()
+    assert "together with other columns" in text
+    assert "example" not in text.lower() and "e.g." not in text.lower()
+    assert re.findall(r"\d+", text) == ["300"]  # the reason's length limit, nothing else
+
+
 def test_a_judge_failure_logs_one_warning_with_the_type_and_not_the_message() -> None:
     profiles, evidence = _pair()
     failing = MagicMock()
