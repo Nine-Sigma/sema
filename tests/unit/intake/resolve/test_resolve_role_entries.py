@@ -294,7 +294,8 @@ def test_open_section_alone_is_still_asked(
         if a.subject.startswith(f"{PLAIN}.") and a.choice is None and a.source is None
     ]
     assert [a.subject for a in plain_open if offered(a)] == [f"{PLAIN}.section"]
-    client = answering(_section_or_abstain(CONCEPTS))
+    # `code_lists` merges, so the first list's answer leaves the second one's section open.
+    client = answering(_section_or_abstain(CODE_LISTS))
 
     resolved(source, structure, roles, client, tmp_path)
 

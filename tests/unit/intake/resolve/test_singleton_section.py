@@ -16,13 +16,20 @@ from typing import Any
 import pytest
 
 from sema.intake.roles.eligibility_utils import StatedChoice
+from sema.intake.resolve.output_models import role_field
+from sema.intake.resolve.output_models_utils import ABSTAIN
+from tests.unit.intake.resolve_roles_env import asked_columns
 from tests.unit.intake.role_entries_env import (
     LOOSE,
     PLAIN,
     TERMS_SQL,
+    answering,
     concept_list,
     entry,
+    output_models,
     pinned,
+    prompts,
+    resolved,
     roles_of,
     source_of,
 )
@@ -103,3 +110,26 @@ def test_no_list_settles_while_no_binding_fills_concepts(
 
     assert _section(roles, PLAIN) == (None, None, None)
 
+
+def _concepts_or_abstain(field: str, members: tuple[str, ...]) -> str:
+    return CONCEPTS if set(members) == {CONCEPTS, CODE_LISTS} else ABSTAIN
+
+
+def test_the_second_list_is_never_asked_a_section_once_the_first_takes_concepts(
+    unsectioned: tuple[Any, Any], tmp_path: Path
+) -> None:
+    source, structure = unsectioned
+    roles = roles_of(source, structure, tmp_path / "roles")
+    client = answering(_concepts_or_abstain)
+
+    result, _ = resolved(source, structure, roles, client, tmp_path)
+
+    sectioned = [
+        prompt for model, prompt in zip(output_models(client), prompts(client), strict=True)
+        if role_field("section") in model.model_fields
+    ]
+    assert sectioned and all("quax" in asked_columns(p) for p in sectioned)
+    assert _section(result, LOOSE) == (CONCEPTS, "model", CONCEPTS)
+    choice, by, section = _section(result, PLAIN)
+    assert (choice, by) == (CODE_LISTS, "code")
+    assert str(section).startswith(f"{CODE_LISTS}.")
