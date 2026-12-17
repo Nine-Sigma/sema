@@ -321,7 +321,8 @@ def test_a_failed_member_ask_binds_none_and_keeps_the_code_binding(tmp_path: Pat
 
     result = _resolved_reading_values(_ties(tmp_path), client)
 
-    assert client.invoke.call_count == 3
+    # The failed member ask is re-asked once with the same prompt (S1 B3).
+    assert client.invoke.call_count == 4
     assert _settled(result, "status")[:2] == ("vex", "code")
     choice, source, reason = _settled(result, "sensitive")
     assert (choice, source) == ("none", "code")

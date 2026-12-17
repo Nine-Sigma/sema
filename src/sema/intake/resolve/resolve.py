@@ -16,8 +16,8 @@ on the entry. A lexicon claim the model contests opens with both answers (decisi
 Choices re-enter Roles as stated choices, so a relation sharing a signature inherits them
 with ``source: memory``. One retry serves every stage. With agreement on, each role ask
 is made twice, the second over the columns in the relation's seeded order; the two
-answers merge per role before the verifier runs (decisions 4 and 16). A failed role-map
-call of the pair is re-asked once; if it fails again, the other answer settles alone (S1 B3).
+answers merge per role before the verifier runs (decisions 4 and 16). A failed call of
+the pair is re-asked once; if a role map's fails again, the other answer settles alone (S1 B3).
 """
 
 from __future__ import annotations
@@ -293,12 +293,13 @@ def _ask_roles(
 ) -> RoleAttempt:
     """One answer per prompt, merged; the entry records the first answering ask's call key.
 
-    Under agreement a role-map call that fails is re-asked once with the same prompt; when
-    one order still fails, the other order's answer settles alone (``single_ask``). A
-    refused call ends the ask, as does any failed reference call."""
+    Under agreement a call that fails is re-asked once with the same prompt; when one order
+    of a role map still fails, the other order's answer settles alone (``single_ask``). A
+    refused call ends the ask, as does a reference call that fails twice, since the
+    verifier proves nothing on a reference-shaped answer."""
     output_model = ask.output_model()
     keys = [run.calls.call_key(prompt, output_model) for prompt in prompts]
-    retry = len(prompts) > 1 and not ask.references
+    retry = len(prompts) > 1
     readings: dict[int, Reading] = {}
     error: LLMStageError | None = None
     for at, prompt in enumerate(prompts):
@@ -307,7 +308,8 @@ def _ask_roles(
             readings[at] = read_answer(ask, entries, ask.choices(answer))
             continue
         error = answer
-        if not retry or isinstance(answer, (BudgetExceededError, PromptBudgetError)):
+        refused = isinstance(answer, (BudgetExceededError, PromptBudgetError))
+        if not retry or refused or ask.references:
             return RoleAttempt({}, {}, keys[0], problem=CALL_FAILED, error=str(answer))
     if not readings:
         return RoleAttempt({}, {}, keys[0], problem=CALL_FAILED, error=str(error))
