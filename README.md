@@ -37,19 +37,15 @@ Data warehouses know their tables and columns — not what they mean. Without a 
 
 ## How It Works
 
-```mermaid
-flowchart LR
-    A["Your Metadata (Ontologies, Dictionaries, DDL)"] --> C
-    B["Your Warehouse (Databricks, Postgres, DuckDB)"] --> C
-    C["Sema Core (Automated Ingestion + Data Verification)"] --> D["Curated Neo4j Graph (GraphRAG + Provenance)"]
-    D --> E["AI Agents & Built-In NL2SQL"]
-    D --> F["BI & Warehouse Assistants"]
-    D --> G["Target-Model Mapping & Fitting"]
-```
+<p align="center">
+  <img src="assets/readme-how-it-works.png" alt="How Sema Works — Automated Ingestion, Live Data Verification, Curated Neo4j Graph, and Consumers" width="100%" />
+</p>
 
 1. **Ingest automatically** — Reads CSV/Excel dictionaries, OWL/OBO/SKOS ontologies, OMOP Athena bundles, DDL, and warehouse schemas; surfaces only genuine ambiguities.
 2. **Verify against live data** — Profiles real warehouse tables to prove keys, joins, code lists, and entity grain before writing them to the graph. Drops assumptions the data contradicts.
 3. **Serve every consumer once** — Retrieves a compact, question-specific slice of the Neo4j graph (tables, verified joins, governed filter values, grain rules) for any agent, SQL consumer, or target model.
+
+See the **[Architecture Overview](ARCHITECTURE.md)** for a bird's-eye view of system boundaries, the two-layer knowledge graph, and deployment topology.
 
 ## Built-In Capabilities
 
@@ -85,6 +81,7 @@ uv run sema query --question "Which customers bought more than once last quarter
 
 ## Documentation
 
+- **[Architecture Overview](ARCHITECTURE.md)** — bird's-eye system architecture, build-time vs. query-time flow, two-layer knowledge graph, and trust boundaries
 - **[Getting Started & CLI Reference](GETTING_STARTED.md)** — installation, Databricks & DuckDB setup, bringing your own ontology, model providers, CLI commands, and local dev workflow
 - **[Contributing](CONTRIBUTING.md)** — contribution guidelines and [DCO](DCO) sign-off
 
