@@ -150,8 +150,9 @@ def run_build(config: BuildConfig) -> dict[str, Any]:
     from sema.pipeline.definitions import run_definitions
     from sema.pipeline.identity import run_identity
     schemas = sorted({wi.schema for wi in work_items})
+    client = _identity_client(llm_factory)
     detected = run_fk_detection(
-        loader, discovery_connector, config, schemas, run_id=run_id,
+        loader, discovery_connector, config, schemas, run_id=run_id, client=client,
     )
     coded = run_coded_columns(
         loader, discovery_connector, config, schemas, run_id=run_id,
@@ -166,8 +167,7 @@ def run_build(config: BuildConfig) -> dict[str, Any]:
         ])
     run_definitions(loader, discovery_connector, config, schemas, run_id=run_id)
     # After the joins, so join-path entity links never see an edge this step writes.
-    run_identity(loader, discovery_connector, config, schemas, run_id=run_id,
-                 client=_identity_client(llm_factory))
+    run_identity(loader, discovery_connector, config, schemas, run_id=run_id, client=client)
     # After the identity step: it states the entity keys this one counts within.
     run_column_facts(loader, discovery_connector, config, schemas, run_id=run_id)
 
@@ -178,8 +178,8 @@ def run_build(config: BuildConfig) -> dict[str, Any]:
 
 
 def _identity_client(llm_factory: Any) -> Any:
-    """The build's model client for the identity proposer, or None when no model can be made:
-    the step then states keys only and the build goes on."""
+    """The build's model client for the Join Judge and the identity proposer, or None when no
+    model can be made: those steps then fall to their floors and the build goes on."""
     try:
         return llm_factory.create()
     except Exception as exc:  # each provider raises its own configuration errors

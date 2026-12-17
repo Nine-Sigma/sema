@@ -17,10 +17,10 @@ from sema.cli_factories import (
 )
 from sema.connectors.base import Connector
 from sema.engine.join_detector import JoinDetector, to_fk_assertion
-from sema.engine.join_detector_utils import (
-    enumerate_candidates_from_metadata,
-)
+from sema.engine.join_detector_utils import enumerate_candidates_from_metadata
+from sema.engine.join_judge import JoinJudge
 from sema.engine.warehouse_lookup import (
+    RelationEvidence,
     WarehouseContainment,
     WarehouseProfileLookup,
     WarehouseSampler,
@@ -318,27 +318,20 @@ def run_fk_detection(
     config: BuildConfig,
     schemas: list[str],
     run_id: str,
+    client: Any = None,
 ) -> dict[str, list[Assertion]]:
     """Detect FK candidates per schema; return the joins worth materializing.
 
-    Returns nothing when `enable_fk_detection=False`. Threshold derives
-    from `materialize_structural_fk` (0.70 if opt-in, else 0.80) so
-    Tier-3 structural-only matches stay gated by an explicit user flag.
-    The detector receives a lazy `sampler` and `containment` (Tier 1) and
-    pre-built candidate `profiles` (uniqueness and Tier 2 cardinality).
+    Returns nothing when `enable_fk_detection=False`. Equal-name candidates read
+    `RelationEvidence`; `client` backs the Join Judge, and None gives every routed pair the floor.
     """
     if not config.enable_fk_detection:
         return {}
-    detector = JoinDetector(
-        materialization_threshold=config.fk_materialization_threshold,
-    )
-    sampler = WarehouseSampler(
-        query_fn=connector.execute_query, catalog=config.catalog,
-    )
-    profile_lookup = WarehouseProfileLookup(
-        query_fn=connector.execute_query, catalog=config.catalog,
-    )
+    detector = JoinDetector(materialization_threshold=config.fk_materialization_threshold)
+    sampler = WarehouseSampler(query_fn=connector.execute_query, catalog=config.catalog)
+    profile_lookup = WarehouseProfileLookup(connector.execute_query, config.catalog)
     containment = WarehouseContainment(query_fn=connector.execute_query, catalog=config.catalog)
+    evidence = RelationEvidence(connector, config.catalog)
     detected: dict[str, list[Assertion]] = {}
     for schema in schemas:
         columns = fetch_columns_by_schema(loader, schema)
@@ -350,6 +343,7 @@ def run_fk_detection(
         fks = detector.detect(
             columns=columns, source_schema=schema,
             profiles=profiles, sampler=sampler, containment=containment,
+            contained=evidence.contained, null_rows=evidence.null_rows, judge=JoinJudge(client),
         )
         keep = [fk for fk in fks if detector.should_materialize(fk)]
         if keep:

@@ -277,6 +277,16 @@ def test_an_invalid_reply_gives_the_floor(reply: dict[str, Any], path: str) -> N
     assert _shape(out) == [_tier_1()] and _calls(client) == 1
 
 
+def test_a_pair_nominated_in_one_direction_only_joins_nothing_the_other_way() -> None:
+    columns = [_col("alpha", "member id"), _col("beta", "member_id")]
+    profiles = {(_schema(), "alpha", "member id"): (800, 800),
+                (_schema(), "beta", "member_id"): (700, 4000)}
+    evidence = Evidence({("beta", "alpha", "member_id"): (700, 700)})
+    evidence.contained = lambda *args: (700, 700)  # type: ignore[method-assign]
+    evidence.null_rows = lambda *args: 0  # type: ignore[method-assign]
+    assert _detect(columns, profiles, evidence) == []
+
+
 def test_one_call_per_routed_table_pair() -> None:
     profiles, evidence = _pair()
     profiles[(_schema(), "gamma", "other_ref")] = (15000, 60000)

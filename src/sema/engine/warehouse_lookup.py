@@ -85,7 +85,9 @@ class WarehouseProfileLookup:
                 f"SELECT COUNT(DISTINCT `{column}`) "
                 f"FROM `{self.catalog}`.`{schema}`.`{table}`"
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                f"Distinct count on {schema}.{table}.{column} failed: {type(exc).__name__}")
             return None
         if not res or not res[0]:
             return None
@@ -100,7 +102,8 @@ class WarehouseProfileLookup:
                 f"SELECT COUNT(*) FROM "
                 f"`{self.catalog}`.`{schema}`.`{table}`"
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning(f"Row count on {schema}.{table} failed: {type(exc).__name__}")
             self._row_cache[tk] = None
             return None
         rows = int(res[0][0]) if res and res[0] else None
@@ -134,7 +137,8 @@ class WarehouseContainment:
                 f"WHERE {as_text} IN ({literals})"
             )
         except Exception as exc:
-            logger.warning(f"Containment check on {schema}.{table}.{column} failed: {exc}")
+            logger.warning(
+                f"Containment check on {schema}.{table}.{column} failed: {type(exc).__name__}")
             return None
         return int(res[0][0]) if res and res[0] else None
 
@@ -174,7 +178,8 @@ class WarehouseValues:
                 f"GROUP BY {groups}"
             )
         except Exception as exc:
-            logger.warning(f"Value counts on {schema}.{table} {columns} failed: {exc}")
+            logger.warning(
+                f"Value counts on {schema}.{table} {columns} failed: {type(exc).__name__}")
             return None
         if len(columns) == 1:
             return {row[0]: int(row[1]) for row in rows}
@@ -202,17 +207,17 @@ class RelationEvidence:
     timeout_s: float = COUNT_TIMEOUT_S
 
     def rows(self, relation: TableKey) -> int | None:
-        return self._count(f"SELECT COUNT(*) FROM {self._table(relation)}")
+        return self._count(relation, f"SELECT COUNT(*) FROM {self._table(relation)}")
 
     def distinct(self, relation: TableKey, columns: Sequence[str]) -> int | None:
         """Distinct tuples; a NULL part counts as a value."""
         tuples = f"SELECT DISTINCT {_listed(columns)} FROM {self._table(relation)}"
-        return self._count(f"SELECT COUNT(*) FROM ({tuples}) d")
+        return self._count(relation, f"SELECT COUNT(*) FROM ({tuples}) d")
 
     def null_rows(self, relation: TableKey, columns: Sequence[str]) -> int | None:
         """Rows with a NULL in any listed column."""
         nulls = " OR ".join(f"{_quoted(c)} IS NULL" for c in columns)
-        return self._count(f"SELECT COUNT(*) FROM {self._table(relation)} WHERE {nulls}")
+        return self._count(relation, f"SELECT COUNT(*) FROM {self._table(relation)} WHERE {nulls}")
 
     def conflicts(
         self, relation: TableKey, key: Sequence[str], attributes: Sequence[str],
@@ -223,7 +228,7 @@ class RelationEvidence:
         groups = f"SELECT {per_group or 1} FROM {self._table(relation)} GROUP BY {_listed(key)}"
         counted = ["COUNT(*)", *(f"COUNT(CASE WHEN n{i} > 1 THEN 1 END)"
                                  for i in range(len(attributes)))]
-        row = self._row(f"SELECT {', '.join(counted)} FROM ({groups}) g")
+        row = self._row(relation, f"SELECT {', '.join(counted)} FROM ({groups}) g")
         if row is None:
             return None
         return int(row[0]), {a: int(n) for a, n in zip(attributes, row[1:], strict=True)}
@@ -235,7 +240,7 @@ class RelationEvidence:
         column the rows holding zero."""
         counted = ["COUNT(*)", *(f"COUNT({_quoted(c)})" for c in columns),
                    *(f"COUNT(CASE WHEN {_quoted(c)} = 0 THEN 1 END)" for c in numeric)]
-        row = self._row(f"SELECT {', '.join(counted)} FROM {self._table(relation)}")
+        row = self._row(relation, f"SELECT {', '.join(counted)} FROM {self._table(relation)}")
         if row is None:
             return None
         rows, held = int(row[0]), row[1:1 + len(columns)]
@@ -257,7 +262,7 @@ class RelationEvidence:
                   f"WHERE {complete} GROUP BY {_listed(key)}")
         counted = ["COUNT(CASE WHEN held > 1 THEN 1 END)",
                    *(f"COUNT(CASE WHEN n{i} > 1 THEN 1 END)" for i in range(len(attributes)))]
-        row = self._row(f"SELECT {', '.join(counted)} FROM ({groups}) g")
+        row = self._row(relation, f"SELECT {', '.join(counted)} FROM ({groups}) g")
         if row is None:
             return None
         return int(row[0]), {a: int(n) for a, n in zip(attributes, row[1:], strict=True)}
@@ -271,25 +276,25 @@ class RelationEvidence:
         held = f"SELECT DISTINCT {_as_text(columns)} FROM {self._table(relation)} WHERE {present}"
         owned = f"SELECT DISTINCT {_as_text(owner_columns)} FROM {self._table(owner)}"
         same = " AND ".join(f"h.c{i} = o.c{i}" for i in range(len(columns)))
-        row = self._row(
-            f"SELECT COUNT(*), COUNT(o.c0) FROM ({held}) h LEFT JOIN ({owned}) o ON {same}")
+        joined = f"SELECT COUNT(*), COUNT(o.c0) FROM ({held}) h LEFT JOIN ({owned}) o ON {same}"
+        row = self._row(relation, joined)
         return None if row is None else (int(row[0]), int(row[1]))
 
     def _table(self, relation: TableKey) -> str:
         schema, table = relation
         return ".".join(_quoted(part) for part in (self.catalog, schema, table))
 
-    def _count(self, sql: str) -> int | None:
-        row = self._row(sql)
+    def _count(self, relation: TableKey, sql: str) -> int | None:
+        row = self._row(relation, sql)
         return None if row is None else int(row[0])
 
-    def _row(self, sql: str) -> tuple[Any, ...] | None:
+    def _row(self, relation: TableKey, sql: str) -> tuple[Any, ...] | None:
         dialect = self.connector.sql_dialect
         if dialect not in (None, "databricks"):
             sql = sqlglot.transpile(sql, read="databricks", write=dialect)[0]
         try:
             _, rows = self.connector.execute_query_with_columns(sql, timeout_s=self.timeout_s)
         except Exception as exc:
-            logger.warning(f"Count left undecided ({type(exc).__name__}: {exc}): {sql}")
+            logger.warning(f"Count on {'.'.join(relation)} left undecided: {type(exc).__name__}")
             return None
         return rows[0] if rows else None
