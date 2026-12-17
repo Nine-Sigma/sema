@@ -1,12 +1,17 @@
-"""Open optional roles settled after the asks: data evidence first, then one member ask.
+"""Open roles settled after the asks: data evidence first, then one member ask.
 
 An optional role (its members include ``none``) that the asks left open with ranked answers,
 because two asks disagreed or a check dropped the choice, is settled here. Each ranked column
 is re-proved with the role checks, and a status column must also read as status values.
 Exactly one proved column binds with ``source: code``; two or more go to one member ask per
 relation over the proved columns and ``none``, shaped as a reference ask, and a column it
-names is re-proved before it stands. Every other entry binds ``none`` with its reason. A
-lexicon or code binding and a required role are never touched.
+names is re-proved before it stands. Every other entry binds ``none`` with its reason.
+
+A required role the two asks split between two named columns goes, after the optional
+ask, to its own member ask over those of the two that pass its checks, and ``none``. It
+settles only to a column the ask names (under agreement, both orders) that is re-proved
+with every other settled choice; a ``none`` answer, a split, a failed call or a failed
+proof leaves it open and says which. A lexicon or code binding is never touched.
 """
 
 from __future__ import annotations
@@ -60,7 +65,7 @@ def settle_ties(run: RolesRun, settle: Settle, verify: Verify) -> list[Ambiguity
             bound.append(_bind(run, found, NONE, reason))
     for relation, entries in tied.items():
         bound += _member_ask(run, relation, entries, settle, verify)
-    return bound
+    return bound + _required_ties(run, settle, verify)
 
 
 def with_ties(entries: Sequence[Ambiguity], bound: Sequence[Ambiguity]) -> list[Ambiguity]:
@@ -70,16 +75,20 @@ def with_ties(entries: Sequence[Ambiguity], bound: Sequence[Ambiguity]) -> list[
     return [*listed, *by_subject.values()]
 
 
-def _open_optional(run: RolesRun) -> list[_Open]:
-    """A column an open required role ranks stays that role's, so no optional role takes it."""
+def _opened(run: RolesRun) -> list[tuple[Ambiguity, RoleEligibility]]:
     current = run.roles()
     roles = {subject_of(e): e for e in current.eligibilities if e.subject is None}
-    opened = [
+    return [
         (entry, roles[entry.subject])
         for entry in current.ambiguities
         if entry.stage == STAGE and entry.choice is None and entry.source is None
         and entry.subject in roles and entry.subject in run.ranked
     ]
+
+
+def _open_optional(run: RolesRun) -> list[_Open]:
+    """A column an open required role ranks stays that role's, so no optional role takes it."""
+    opened = _opened(run)
     held = {
         (role.relation, column)
         for entry, role in opened
@@ -133,14 +142,7 @@ def _member_ask(
 ) -> list[Ambiguity]:
     """One reference-shaped ask over each entry's proved columns and ``none``; an entry
     the ask leaves open, or whose named column fails its checks, binds ``none``."""
-    listed = tuple(
-        OpenRole(
-            found.entry.subject, found.role.role, reference_field(index), (*proved, NONE),
-            found.entry, reference_field(index),
-        )
-        for index, (found, proved) in enumerate(entries)
-    )
-    settle(RoleAsk(relation, listed, True))
+    settle(_tie_ask(relation, entries))
     bound = []
     for found, _ in entries:
         subject = found.entry.subject
@@ -155,3 +157,87 @@ def _member_ask(
             reason = f"none: `{stated.choice}` from the member ask fails its role's checks"
             bound.append(_bind(run, found, NONE, reason))
     return bound
+
+
+def _tie_ask(relation: str, entries: Sequence[tuple[_Open, tuple[str, ...]]]) -> RoleAsk:
+    listed = tuple(
+        OpenRole(
+            found.entry.subject, found.role.role, reference_field(index), (*proved, NONE),
+            found.entry, reference_field(index),
+        )
+        for index, (found, proved) in enumerate(entries)
+    )
+    return RoleAsk(relation, listed, True)
+
+
+def _split_required(run: RolesRun) -> list[_Open]:
+    """Two ranked columns come only from two asks naming different members; a choice a
+    check dropped, or a column against an abstention, ranks at most one."""
+    return [
+        _Open(_with_split(run, entry), role, run.ranked[entry.subject])
+        for entry, role in _opened(run)
+        if NONE not in entry.members and len(run.ranked[entry.subject]) == 2
+        and entry.subject not in run.contested
+    ]
+
+
+def _with_split(run: RolesRun, entry: Ambiguity) -> Ambiguity:
+    """The entry with the asks' split as its reason, which the tie ask's own answer would
+    otherwise overwrite in ``run.left``."""
+    return entry.model_copy(update={"reason": run.left.get(entry.subject, entry.reason)})
+
+
+def _required_ties(run: RolesRun, settle: Settle, verify: Verify) -> list[Ambiguity]:
+    """Each split required role through one member ask per relation; returns the entries
+    left open, each with the split's reason and the ask's outcome."""
+    left: list[Ambiguity] = []
+    tied: dict[str, list[tuple[_Open, tuple[str, ...]]]] = {}
+    for found in _split_required(run):
+        proved = tuple(c for c in found.ranked if _proved(run, found, c, verify))
+        if proved:
+            tied.setdefault(found.role.relation, []).append((found, proved))
+        else:
+            left.append(_kept_open(run, found, "neither competing column passes its checks"))
+    for relation, entries in tied.items():
+        left += _required_ask(run, relation, entries, settle, verify)
+    return left
+
+
+def _required_ask(
+    run: RolesRun,
+    relation: str,
+    entries: Sequence[tuple[_Open, tuple[str, ...]]],
+    settle: Settle,
+    verify: Verify,
+) -> list[Ambiguity]:
+    """Every named column is re-proved with all the others in force before any is dropped,
+    so two roles named to one column both stay open."""
+    split = {found.entry.subject: found.entry.reason or "" for found, _ in entries}
+    settle(_tie_ask(relation, entries))
+    column_ask = RoleAsk(relation, (), False)
+    outcomes: dict[str, str] = {}
+    for subject in split:
+        stated = run.accepted.get(subject)
+        if stated is None:
+            outcomes[subject] = run.left.get(subject, "no answer named a member")
+        elif stated.choice == NONE:
+            outcomes[subject] = "it answered `none`, which never settles a required role"
+        elif verify(run, column_ask, {subject: stated})[0]:
+            outcomes[subject] = f"`{stated.choice}` fails its role's checks"
+    for subject, reason in split.items():
+        if subject not in outcomes:
+            key, said = run.recorded[subject]
+            run.recorded[subject] = (key, f"the tie ask settled the split ({reason}): {said}")
+    return [_kept_open(run, found, outcomes[found.entry.subject])
+            for found, _ in entries if found.entry.subject in outcomes]
+
+
+def _kept_open(run: RolesRun, found: _Open, outcome: str) -> Ambiguity:
+    subject = found.entry.subject
+    run.accepted.pop(subject, None)
+    run.recorded.pop(subject, None)
+    run.agreed.discard(subject)
+    reason = f"{found.entry.reason}; the tie ask left it open: {outcome}"
+    run.left[subject] = reason
+    members = ranked_first(found.entry.members, run.ranked.get(subject, ()))
+    return found.entry.model_copy(update={"reason": reason, "members": members})
