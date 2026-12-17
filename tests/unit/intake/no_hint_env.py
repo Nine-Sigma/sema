@@ -276,8 +276,13 @@ KEYS_MOVED_REASON = (
     " re-record (2026-11-15) reached its cap of 8 calls before Review, so the old recording"
     " stays and the leg waits for Dean"
 )
+A2_TWIN_UNRECORDED = (
+    "the a2 recording holds 2 role answers with 13 confidences for 12 fields; since S1 B1"
+    " (2026-12-16) keeps such an answer, its shuffled twin is a new call the recording lacks,"
+    " so the leg waits for Dean's re-record"
+)
 # Measured at task 2.2 (decision 26); emptied at task 4.2 except the source that parked.
-KEYS_MOVED = {"heldout4": KEYS_MOVED_REASON}
+KEYS_MOVED = {"heldout4": KEYS_MOVED_REASON, "a2": A2_TWIN_UNRECORDED}
 
 # Task 4.4 stop-rule leftovers: held-out reasons state counts only.
 HELD_OUT_UNASSEMBLED = (
