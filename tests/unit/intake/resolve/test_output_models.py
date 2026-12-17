@@ -32,6 +32,7 @@ FREE_TEXT_FIELDS = frozenset({"reason", "reasons"})
 FREE_TEXT_PREFIX = "role_"
 VERSIONED_NAME = re.compile(r"_v\d+$")
 TEMPLATE_IDS = [template.ID for template in TEMPLATES]
+MISALIGNED_REASON = "the answer's reasons did not align with its fields"
 
 
 def _pydantic_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -343,7 +344,7 @@ def test_entry_choices_pairs_each_entry_with_its_confidence_and_reason() -> None
     [([0.9], ["a", "b"]), ([0.9, 0.1], ["a"]), ([0.9, 0.1, 0.5], ["a", "b", "c"])],
     ids=["short_confidences", "short_reasons", "long_both"],
 )
-def test_entry_choices_is_none_when_the_lists_do_not_match_the_entries(
+def test_entry_choices_keep_each_choice_at_zero_when_the_lists_do_not_match_the_entries(
     confidences: list[float], reasons: list[str],
 ) -> None:
     model = structure_batch_model(_batch_entries(2))
@@ -351,7 +352,10 @@ def test_entry_choices_is_none_when_the_lists_do_not_match_the_entries(
         {"entry_0": "member_0_a", "entry_1": "abstain",
          "confidences": confidences, "reasons": reasons},
     )
-    assert entry_choices(answer, 2) is None
+    assert entry_choices(answer, 2) == [
+        ("member_0_a", 0.0, MISALIGNED_REASON),
+        ("abstain", 0.0, MISALIGNED_REASON),
+    ]
 
 
 def test_role_map_choices_reads_each_role_in_order() -> None:
@@ -366,7 +370,10 @@ def test_role_map_choices_reads_each_role_in_order() -> None:
         ("none", 0.2, "no text column"),
     ]
     short = model.model_validate({**answer.model_dump(), "reasons": ["unique"]})
-    assert role_map_choices(short, fields) is None
+    assert role_map_choices(short, fields) == [
+        ("key_col", 0.0, MISALIGNED_REASON),
+        ("none", 0.0, MISALIGNED_REASON),
+    ]
 
 
 def test_a_model_over_the_key_cap_is_refused() -> None:

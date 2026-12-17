@@ -4,8 +4,9 @@ A call that exhausts the client's chain (``LLMStageError``) or is refused by the
 (``BudgetExceededError``) is not a choice that failed a check, so the Structure and Roles
 resolvers make no second call for that ask: the entries stay open with the failure as
 their reason, the error text stays in the ledger event and the reason, and the resolver
-returns so the run reaches Review. A verifier failure or a misaligned answer is still
-re-asked at most once (S5 decision 2, one constant for both stages). Whatever note
+returns so the run reaches Review. A verifier failure is still re-asked at most once (S5
+decision 2, one constant for both stages); a misaligned answer keeps its choices at
+confidence 0.0 and is not re-asked for its lists. Whatever note
 reaches a re-ask prompt carries no run id and no provider or exception text, so every call
 key is the same in any run.
 """
@@ -249,17 +250,30 @@ def test_roles_budget_refusal_is_refused_once_per_key(
         assert left.reason is not None and "budget" in left.reason
 
 
-@pytest.mark.parametrize("failing_choice", ["verifier", "misaligned"])
 def test_roles_failed_choice_is_still_re_asked_once(
-    roles_conflict: Synthetic, tmp_path: Path, failing_choice: str
+    roles_conflict: Synthetic, tmp_path: Path
 ) -> None:
-    client = answering(shared_column) if failing_choice == "verifier" else misaligned()
+    client = answering(shared_column)
     watch = watched(tmp_path, client)
 
     resolved_roles(roles_conflict, watch, tmp_path)
 
     assert client.invoke.call_count == 2
     assert len(set(watch.keys())) == 2
+
+
+def test_roles_misaligned_answer_is_read_and_not_re_asked(
+    roles_conflict: Synthetic, tmp_path: Path
+) -> None:
+    client = misaligned()
+    watch = watched(tmp_path, client)
+
+    result = resolved_roles(roles_conflict, watch, tmp_path)
+
+    assert client.invoke.call_count == 1
+    model_settled = [a for a in result.ambiguities if a.source == "model"]
+    assert model_settled, result.ambiguities
+    assert {a.confidence for a in model_settled} == {0.0}
 
 
 def test_roles_re_ask_keys_do_not_depend_on_the_run_id(
@@ -345,17 +359,29 @@ def test_structure_budget_refusal_is_refused_once_per_key(
         assert ambiguity.reason is not None and "budget" in ambiguity.reason
 
 
-@pytest.mark.parametrize("failing_choice", ["verifier", "misaligned"])
 def test_structure_failed_choice_is_still_re_asked_once(
-    structure_conflict: Source, tmp_path: Path, failing_choice: str
+    structure_conflict: Source, tmp_path: Path
 ) -> None:
-    client = structure_answering(claim_own) if failing_choice == "verifier" else misaligned()
+    client = structure_answering(claim_own)
     watch = watched(tmp_path, client)
 
     resolved_structure(structure_conflict, watch, tmp_path)
 
     assert client.invoke.call_count == 2
     assert len(set(watch.keys())) == 2
+
+
+def test_structure_misaligned_answer_keeps_its_choices_at_zero(
+    structure_conflict: Source, tmp_path: Path
+) -> None:
+    client = misaligned()
+    watch = watched(tmp_path, client)
+
+    _, result = resolved_structure(structure_conflict, watch, tmp_path)
+
+    model_settled = [a for a in result.ambiguities if a.source == "model"]
+    assert model_settled, [a.reason for a in result.ambiguities]
+    assert {a.confidence for a in model_settled} == {0.0}
 
 
 def test_structure_re_ask_keys_do_not_depend_on_the_run_id(

@@ -27,6 +27,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import BaseModel
 
 from sema.intake.calls.ledger_utils import prompt_hash
 from sema.intake.resolve.output_models import REFERENCE_CHOICE, ROLE_MAP_PREFIX, role_field
@@ -206,6 +207,40 @@ def test_two_roles_on_one_column_are_retried_once_then_left_open(
         assert left.reason is not None and "one_role_per_column" in left.reason
     assert not [e for e in result.eligibilities if e.source == "model" and e.column]
     assert by_role(result.eligibilities, zeta)["status"].choice == CONFLICT_STATUS
+
+
+def _one_confidence_short(client: MagicMock) -> MagicMock:
+    """``client`` answering with one confidence fewer than the fields it fills."""
+    answer = client.invoke.side_effect
+
+    def _invoke(prompt: str, output_model: type[BaseModel], **kwargs: Any) -> BaseModel:
+        full = answer(prompt, output_model, **kwargs).model_dump()
+        return output_model(**{**full, "confidences": full["confidences"][:-1]})
+
+    client.invoke.side_effect = _invoke
+    return client
+
+
+def test_a_short_confidence_list_keeps_every_choice_and_asks_the_shuffled_twin(
+    blanks: Synthetic, tmp_path: Path
+) -> None:
+    eta = relation("eta")
+    client = _one_confidence_short(answering(distinct({"display": "wim"})))
+    wired = wired_run(tmp_path / "calls", client, intake_config(agreement=True))
+    tools = fresh_tools(
+        blanks.source, tmp_path / "ledger" / "resolve", stage="roles", structure=blanks.structure
+    )
+
+    result = resolve().resolve_roles(
+        blanks.roles, blanks.structure, blanks.source.land, tools, wired.calls,
+        provider=blanks.source.provider,
+    )
+
+    first, second = prompts(client)
+    assert sorted(first.splitlines()) == sorted(second.splitlines()), "a re-ask, not the twin"
+    chosen = entry(result, eta, "display")
+    assert (chosen.choice, chosen.source, chosen.confidence) == ("wim", "model", 0.0), chosen
+    assert by_role(result.eligibilities, eta)["display"].source == "model"
 
 
 def test_retries_stop_at_max_retries(conflict: Synthetic, tmp_path: Path) -> None:
