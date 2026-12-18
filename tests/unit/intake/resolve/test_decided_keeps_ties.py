@@ -10,6 +10,8 @@ stops the run at Review. A decisions file then re-enters through ``decide``:
   lands in the assembled spec.
 - B. Deciding ``code`` keeps ``valid_from`` settled on ``none``; it does not reopen.
 - C. A human decision on ``lang`` still overrides the code-bound tie.
+- D. A section the singleton rule settled by code is not restated: once a human moves
+  the other list off ``concepts``, that section is worked out again and reopens.
 """
 
 from __future__ import annotations
@@ -140,7 +142,8 @@ def test_a_column_bound_tie_stays_settled_and_lands_in_the_spec(tmp_path: Path) 
 
     after = _decide(run, tmp_path, {"code": MODEL_CODE})
 
-    assert "lang" not in after or _settled(after["lang"]) == (LANG, CODE)
+    # A code-bound tie settles as an eligibility on the re-run, so Review no longer lists it.
+    assert "lang" not in after
     assert _spec_roles(run)["lang"] == LANG
     assert _open_roles(run) == 0
 
@@ -150,10 +153,61 @@ def test_a_none_bound_tie_stays_settled_on_none(tmp_path: Path) -> None:
 
     after = _decide(run, tmp_path, {"code": MODEL_CODE})
 
-    entry = after.get("valid_from")
-    assert entry is None or (_settled(entry), entry.confidence) == ((NONE, CODE), 0.0), entry
+    assert "valid_from" not in after
     assert _spec_roles(run)["valid_from"] is None
     assert _open_roles(run) == 0
+
+
+def _two_lists(root: Path) -> GraphRun:
+    """Two concept lists; the model puts both in ``concepts``, so the second settles
+    ``code_lists`` by code."""
+    directory = root / "inputs"
+    directory.mkdir(parents=True)
+    for relation, extra in (("glim_a", ""), ("glim_b", ",kerp")):
+        rows = [
+            f"T{i:02d},Term {relation} {i},Vell says a long sentence {i}{extra and ',K'}"
+            for i in range(1, ROWS + 1)
+        ]
+        header = f"item_code,item_label,vell{extra}"
+        (directory / f"{relation}.csv").write_text("\n".join([header, *rows]) + "\n")
+    answers = {
+        "code": "item_code", "display": "item_label", "concept_id": "item_code",
+        "name": "item_label", "section": "concepts",
+    }
+    client = routed_client(
+        {STRUCTURE_BATCH: [choose_flat_lists]}, defaults={ROLE_MAP: _map(answers)}
+    )
+    descriptor = root / "glim.run.yaml"
+    descriptor.write_text(DESCRIPTOR)
+    outcome = graph().discover(
+        directory, descriptor=descriptor, client=client, root=root / "runs", config=_config()
+    )
+    return GraphRun(root / "runs", outcome.run_id, client, outcome)
+
+
+def _sections(run: GraphRun) -> dict[str, Ambiguity]:
+    entries = presented(Ledger(run.root).run(run.run_id))
+    return {
+        entry.subject.split(".")[-2]: entry for entry in entries
+        if entry.subject.endswith(".section")
+    }
+
+
+def test_a_code_settled_section_is_worked_out_again_after_a_decision(tmp_path: Path) -> None:
+    run = _two_lists(tmp_path)
+    before = _sections(run)
+    assert _settled(before["glim_a"]) == ("concepts", "model")
+    assert _settled(before["glim_b"]) == ("code_lists", CODE)
+
+    rows = [(ROLES, before["glim_a"].subject, "code_lists")]
+    run.outcome = graph().approve(
+        run.run_id, approver=APPROVER, client=run.client, root=run.root, config=_config(),
+        decisions=write_decisions(tmp_path / "decisions.yaml", rows),
+    )
+
+    after = _sections(run)
+    assert _settled(after["glim_a"]) == ("code_lists", HUMAN)
+    assert _settled(after["glim_b"]) == (None, None)
 
 
 def test_a_human_decision_overrides_a_code_bound_tie(tmp_path: Path) -> None:
