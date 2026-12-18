@@ -30,9 +30,9 @@ def split_curie(curie: str) -> RefKey | None:
 
 
 def subject_index(identity_system: str, loaded_ids: set[str]) -> dict[str, str]:
-    """Subject CURIE to loaded id: ``<system>:<id>``, or the id when it is a CURIE."""
+    """Subject to loaded id: ``<system>:<id>``, or the id itself, bare or a CURIE."""
     index = {f"{identity_system}:{loaded_id}": loaded_id for loaded_id in loaded_ids}
-    index.update({i: i for i in loaded_ids if split_curie(i) is not None})
+    index.update({i: i for i in loaded_ids})
     return index
 
 
