@@ -58,7 +58,7 @@ def test_a_shared_entity_with_an_ordering_rule_states_it_and_one_without_does_no
     owner = f"{CATALOG}.{SCHEMA}.ledger_rev"
 
     assert (f"{CATALOG}.{SCHEMA}.ledger_note: rows belong to Ledger of {owner} through "
-            "ledger_no; each Ledger has exactly one row per note_rev, so the greatest note_rev "
-            "picks one row of each") in lines, shown
+            "ledger_no; each Ledger has exactly one row per note_rev, so the greatest note_rev, "
+            "NULLs last, picks one row of each") in lines, shown
     assert (f"{CATALOG}.{SCHEMA}.ledger_tag: rows belong to Ledger of {owner} through "
             "ledger_no") in lines, shown

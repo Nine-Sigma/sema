@@ -39,8 +39,8 @@ QUESTION = "Which crane lifts the most tons, and what rig does each hull carry?"
 ENTITY_LINE = re.compile(
     r"^(?P<table>\S+): several rows can hold one (?P<entity>.+?); one (?P=entity) per distinct "
     r"(?P<key>[\w, ]+?)(?:; (?P<nulls>\d+) rows have a NULL in (?P<null_key>[\w, ]+?))?"
-    r"(?:; each (?P=entity) has exactly one row per (?P<by>\w+), so the greatest (?P=by) "
-    r"picks one row of each)?$"
+    r"(?:; each (?P=entity) has exactly one row per (?P<by>\w+), so the greatest (?P=by), "
+    r"NULLs last, picks one row of each)?$"
 )
 
 

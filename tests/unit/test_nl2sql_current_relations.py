@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 import duckdb
 import pytest
+import sqlglot
 
 from sema.consumers.base import ConsumerDeps, ConsumerRequest
 from sema.consumers.nl2sql.consumer import NL2SQLConsumer
@@ -114,6 +115,31 @@ def test_the_child_relation_holds_its_rows_at_the_current_version(tmp_path: Path
     assert columns == kept
     assert rows == expected
     assert 2 not in {row[kept.index("sail_no")] for row in rows}, "the older-version decoy"
+
+
+def test_a_one_row_entity_with_no_version_stays_and_a_null_beside_a_version_goes(
+    tmp_path: Path,
+) -> None:
+    database = write_grain_database(tmp_path)
+    with duckdb.connect(str(database)) as con:
+        for table in ("sail_seam", "sail_rev"):  # the copy drops the key, so NULL can go in
+            con.execute(f"CREATE TABLE yard.held AS SELECT * FROM yard.{table}")
+            con.execute(f"DROP TABLE yard.{table}")
+            con.execute(f"ALTER TABLE yard.held RENAME TO {table}")
+        con.execute("INSERT INTO yard.sail_rev VALUES (4, NULL, 'luff', 40), (5, 1, 'luff', 50), "
+                    "(5, NULL, 'clew', 50)")
+        con.execute("INSERT INTO yard.sail_seam VALUES (6, 4, NULL, 9), (7, 5, NULL, 9), "
+                    "(8, 5, 1, 3)")
+    context = grain_sco()
+
+    root = run(database, inlined(context, f"SELECT sail_no, rev_no FROM {ROOT} "
+                                          "WHERE sail_no > 3"))
+    child = run(database, inlined(context, f"SELECT seam_no FROM {CHILD} WHERE sail_no > 3"))
+
+    assert root[1] == [(4, None), (5, 1)]
+    assert child[1] == [(6,), (8,)]
+    for relation in _current().current_relations(context):
+        sqlglot.parse_one(relation.query.sql(dialect="databricks"), read="databricks")
 
 
 @pytest.mark.parametrize("denied", [DENIED_V, "sail_no"])

@@ -87,12 +87,17 @@ def test_a_one_column_entity_key_needs_more_than_one_group(distinct: int, holds:
     assert entity_holds(3, distinct, []) is holds
 
 
-@pytest.mark.parametrize(("second_rev", "ordered_by"), [(2, {"rev_no"}), (None, set())])
-def test_an_ordering_column_with_a_null_picks_no_row(
-    tmp_path: Path, second_rev: int | None, ordered_by: set[str],
+@pytest.mark.parametrize(("revs", "ordered_by"), [
+    ((1, 2, 1), {"rev_no"}),
+    ((1, 2, None), {"rev_no"}),
+    ((None, None, 1), set()),
+    ((1, None, 1), {"rev_no"}),
+], ids=["no-null", "null-singleton", "two-null-rows", "null-beside-a-version"])
+def test_an_ordering_column_picks_one_row_of_each_entity_nulls_last(
+    tmp_path: Path, revs: tuple[int | None, ...], ordered_by: set[str],
 ) -> None:
     columns, _ = TABLES[VERSIONED]
-    rows = [(1, 10, 1, "red"), (2, 10, second_rev, "blue"), (3, 11, 1, "green")]
+    rows = [(1, 10, revs[0], "red"), (2, 10, revs[1], "blue"), (3, 11, revs[2], "green")]
 
     facts = entity_facts(_scope(tmp_path, {**TABLES, VERSIONED: (columns, rows)}), PROPOSALS,
                          {VERSIONED: "item", CHILD: None})

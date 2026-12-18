@@ -225,7 +225,8 @@ def _ordering_clauses(name: str, identity: EntityIdentity | None) -> list[str]:
         if a.rule == ResolutionRule.MAX_BY and a.by
     )
     return [
-        f"each {name} has exactly one row per {by}, so the greatest {by} picks one row of each"
+        f"each {name} has exactly one row per {by}, so the greatest {by}, NULLs last, "
+        "picks one row of each"
         for by in ordering
     ]
 

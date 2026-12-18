@@ -1,5 +1,6 @@
 """Current relations: a relation whose rows are versions of an entity, read at each key's
-greatest version, and each child joined to it on the key and the version, read at that version.
+greatest non-NULL version (a key with no version keeps its one row), and each child joined to
+it on the key and the version, read at that version.
 
 Derive, compile and inline live here; the prompt renders the list with its other sections. A
 relation compiles only from identities the context states (collapse gate items 2 and 3).
@@ -20,8 +21,8 @@ from sema.models.target.identity import EntityIdentity, ResolutionRule
 @dataclass(frozen=True)
 class CurrentRelation:
     """`name` reads `table`'s rows whose `match` columns hold a key of `root` and that
-    key's greatest `version`. For a root, `table` is `root` and `match` is its key and
-    version as it spells them."""
+    key's greatest `version`, NULL when the key has none. For a root, `table` is `root`
+    and `match` is its key and version as it spells them."""
 
     name: str
     table: str
@@ -132,13 +133,19 @@ def _compile(
     key: tuple[str, ...], version: str,
 ) -> exp.Select:
     """The asset's listed columns, on the rows whose `match` is a key of the root with its
-    greatest version."""
+    greatest version, or a NULL version where the root's key holds none: NULLs sort last, as
+    in `compile.entity_identity`, and the Build gate leaves such a key one root row."""
     # shortcut: a row value IN is not BigQuery SQL; use a MAX join if a BigQuery runtime comes.
-    latest = (exp.select(*map(exp.column, key), exp.func("MAX", exp.column(version)))
-              .from_(_table(root)).group_by(*map(exp.column, key)))
-    return exp.select(*map(exp.column, asset.columns)).from_(_table(asset)).where(
-        exp.In(this=exp.Tuple(expressions=list(map(exp.column, match))),
-               query=latest.subquery()))
+    keys = list(map(exp.column, key))
+    grouped = exp.select(*keys).from_(_table(root)).group_by(*keys)
+    latest = grouped.copy().select(exp.func("MAX", exp.column(version)))
+    unversioned = grouped.having(exp.func("COUNT", exp.column(version)).eq(0))
+    held = list(map(exp.column, match))
+    return exp.select(*map(exp.column, asset.columns)).from_(_table(asset)).where(exp.or_(
+        exp.In(this=exp.Tuple(expressions=held), query=latest.subquery()),
+        exp.and_(held[-1].copy().is_(exp.null()), exp.In(
+            this=exp.Tuple(expressions=[c.copy() for c in held[:-1]]),
+            query=unversioned.subquery()))))
 
 
 def _table(asset: PhysicalAsset) -> exp.Table:

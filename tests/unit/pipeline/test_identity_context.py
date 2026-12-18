@@ -117,7 +117,7 @@ EXPECTED_SECTION = [
     f"{fqn('hull_rev')}: several rows can hold one Hull; one Hull per distinct hull_no",
     f"{fqn('crane_rev')}: several rows can hold one Crane; one Crane per distinct crane_no; "
     "2 rows have a NULL in crane_no; each Crane has exactly one row per rev_no, so the "
-    "greatest rev_no picks one row of each",
+    "greatest rev_no, NULLs last, picks one row of each",
     f"{fqn('buoy_check')}: several rows can hold one Buoy; one Buoy per distinct buoy_no",
 ]
 
