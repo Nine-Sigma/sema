@@ -64,7 +64,7 @@ def test_the_fanout_rule_reaches_the_system_message() -> None:
     from sema.consumers.nl2sql.sql_rules import sql_messages
 
     [fanout] = [r for r in _core() if "one-to-many" in r]
-    assert "its own subquery or CTE" in fanout
+    assert "its own subquery or CTE" in fanout and "LEFT JOIN each to the parent" in fanout
     system = sql_messages("Question: who?")[0]
     assert system["role"] == "system" and f"- {fanout}" in system["content"]
 
