@@ -20,6 +20,7 @@ from sema.consumers.nl2sql.current_relations import (
     current_relations,
     inline,
 )
+from sema.consumers.nl2sql.expansion_relations import ExpansionRelation, expansion_relations
 from sema.consumers.nl2sql.join_completeness import missing_join_predicates
 from sema.consumers.nl2sql.sql_rules import sql_messages
 from sema.llm_client_utils import reply_text
@@ -140,13 +141,14 @@ class NL2SQLConsumer:
         )
         history: list[PlanAttempt] = []
         relations = current_relations(sco)
+        expansions = expansion_relations(sco)
         for _ in range(self.max_repairs + 1):
             # The join hint is conditional: it is given once, while a repair remains.
             hint = len(history) < self.max_repairs and not any(
                 a.step == "join" for a in history
             )
             attempt = self._attempt(
-                prompt + _repair_feedback(history), sco, deps, relations, hint,
+                prompt + _repair_feedback(history), sco, deps, relations, hint, expansions,
             )
             history.append(attempt)
             if attempt.step is None:
@@ -176,6 +178,7 @@ class NL2SQLConsumer:
         deps: ConsumerDeps,
         relations: list[CurrentRelation],
         hint: bool,
+        expansions: list[ExpansionRelation],
     ) -> PlanAttempt:
         """One generation, with the current relations it reads inlined, and its checks.
         Only the model call and the runtime call are guarded: an error raised by a check is
@@ -190,7 +193,7 @@ class NL2SQLConsumer:
         except Exception as e:  # noqa: BLE001 - a model client raises its provider's errors
             return PlanAttempt(step="model", errors=[f"LLM error: {e}"])
         written = _extract_sql(response)
-        sql = inline(written, relations, self.dialect)
+        sql = inline(written, [*relations, *expansions], self.dialect)
         errors = validate_sql_against_sco(sql, sco, dialect=self.dialect)
         if errors:
             return PlanAttempt(sql, "validation", errors)

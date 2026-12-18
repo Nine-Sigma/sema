@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from itertools import accumulate
 
+from sema.consumers.nl2sql.expansion_relations import uncompiled_anchors
 from sema.models.context import GovernedValue, HierarchyAnchor, SemanticContextObject
 
 
@@ -16,9 +17,21 @@ def fit_values(sco: SemanticContextObject, budget: int | None) -> SemanticContex
     whole anchors go, lowest score first, and anchor codes never take that held value. The
     shortest list is then fitted first, so a list under its share keeps every value and
     returns the rest of its share to the lists after it. No budget gives the SCO as it is.
+    An anchor that compiles to an expansion relation sits outside the budget, untouched.
     """
     if budget is None or not (sco.governed_values or sco.hierarchy_anchors):
         return sco
+    rest = uncompiled_anchors(sco)
+    if len(rest) == len(sco.hierarchy_anchors):
+        return _fit_all(sco, budget, sco)
+    fit = _fit_all(sco.model_copy(update={"hierarchy_anchors": rest}), budget, sco)
+    return _with_compiled(sco, rest, fit)
+
+
+def _fit_all(sco: SemanticContextObject, budget: int,
+             ranks: SemanticContextObject) -> SemanticContextObject:  # fmt: skip
+    """Every value list and anchor of `sco` fitted to `budget`; a cut value list ranks by
+    the anchor members of `ranks`, compiled anchors included."""
     anchors = _anchors_kept(sco, budget)
     fitted: list[GovernedValue | HierarchyAnchor] = [*sco.governed_values, *anchors]
     order = sorted(range(len(fitted)), key=lambda i: _chars(fitted[i]))
@@ -30,7 +43,7 @@ def fit_values(sco: SemanticContextObject, budget: int | None) -> SemanticContex
             reserve -= _shortest(item)
         held = reserve if isinstance(item, HierarchyAnchor) else 0
         share = (remaining - held) // (len(order) - done)
-        fitted[i] = _fit_list(sco, item, share)
+        fitted[i] = _fit_list(ranks, item, share)
         remaining -= _chars(fitted[i])
     return sco.model_copy(update={
         "governed_values": [f for f in fitted if isinstance(f, GovernedValue)],
@@ -44,9 +57,24 @@ def value_chars(values: list[dict[str, str | None]]) -> int:
 
 
 def budget_chars(sco: SemanticContextObject) -> int:
-    """The characters the budget counts across the SCO's value and anchor member lists."""
+    """The characters the budget counts across the SCO's value and anchor member lists; a
+    compiled anchor is outside it."""
     return sum(map(value_chars, (g.values for g in sco.governed_values))) + sum(
-        _line_chars(a) + _chars(a) for a in sco.hierarchy_anchors)
+        _line_chars(a) + _chars(a) for a in uncompiled_anchors(sco))
+
+
+def _with_compiled(sco: SemanticContextObject, rest: list[HierarchyAnchor],
+                   fit: SemanticContextObject) -> SemanticContextObject:  # fmt: skip
+    """The fit with the input's compiled anchors back in their places, since a relation's
+    number is its place among them."""
+    def key(a: HierarchyAnchor) -> tuple[str | None, str, str, str, str]:
+        return a.vocabulary, a.code, a.schema_name, a.table, a.column
+
+    fitted = {key(a): a for a in fit.hierarchy_anchors}
+    fitted_ids = {id(a) for a in rest}
+    anchors = [fitted.get(key(a)) if id(a) in fitted_ids else a
+               for a in sco.hierarchy_anchors]  # fmt: skip
+    return fit.model_copy(update={"hierarchy_anchors": [a for a in anchors if a]})
 
 
 def _anchors_kept(sco: SemanticContextObject, budget: int) -> list[HierarchyAnchor]:

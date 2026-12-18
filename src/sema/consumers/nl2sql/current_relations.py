@@ -7,12 +7,14 @@ relation compiles only from identities the context states (collapse gate items 2
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from sema.consumers.nl2sql.expansion_relations import ExpansionRelation
 from sema.models.context import JoinPath, PhysicalAsset, ResolvedEntity, SemanticContextObject
 from sema.models.target.identity import EntityIdentity, ResolutionRule
 
@@ -145,7 +147,9 @@ def _table(asset: PhysicalAsset) -> exp.Table:
     return exp.table_(asset.table, db=asset.schema or None, catalog=asset.catalog or None)
 
 
-def inline(sql: str, relations: list[CurrentRelation], dialect: str) -> str:
+def inline(
+    sql: str, relations: Sequence[CurrentRelation | ExpansionRelation], dialect: str,
+) -> str:
     """The statement with a definition for each relation it reads by its bare name, ahead of
     its own; as written when it reads none it does not define itself."""
     try:

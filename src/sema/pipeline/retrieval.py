@@ -9,6 +9,7 @@ from sema.models.hierarchy_anchor import HierarchyAnchorConfig
 from sema.models.constants import MATCH_TYPE_BOOST
 from sema.models.context import SemanticCandidateSet
 from sema.pipeline.closure_utils import closure_candidates
+from sema.pipeline.dedup_utils import states_name
 from sema.pipeline.term_expansion_utils import keep_asked_ancestry
 from sema.pipeline.retrieval_utils import (
     _dedup_artifacts,
@@ -330,6 +331,9 @@ class RetrievalEngine:
                 self._expand_entity_hits(entity_names)
             )
 
+        # An anchor stays only when the question states its term, as ancestry does.
+        all_candidates = [c for c in all_candidates if c.get("type") != "hierarchy_anchor"
+                          or states_name(question, c.get("label") or "")]
         all_candidates.extend(closure_candidates(self, question, all_candidates))
 
         # Phase 4: Artifact deduplication

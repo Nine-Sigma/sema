@@ -7,6 +7,7 @@ from typing import Any
 from sema.log import logger
 from sema.consumers.nl2sql.anchor_member_utils import add_anchor_members_section
 from sema.consumers.nl2sql.current_relations import current_relations
+from sema.consumers.nl2sql.expansion_relations import add_expansion_section, expansion_chars
 from sema.consumers.nl2sql.prompting_utils import (
     _add_ancestry_section,
     _add_dialect_notes,
@@ -33,8 +34,10 @@ def build_sql_prompt(
     """Build constrained SQL generation prompt from an SCO.
 
     If the prompt exceeds max_chars, the column types drop first, then sections are
-    dropped in a strict deterministic cut order until it fits.
+    dropped in a strict deterministic cut order until it fits. The expansion relations'
+    lines sit outside `max_chars`, so they never cause a cut.
     """
+    max_chars += expansion_chars(sco)
     for types in (True, False):
         prompt = "\n".join(_build_prompt_parts(sco, question, dialect, types))
         if len(prompt) <= max_chars:
@@ -76,6 +79,7 @@ def render_sections(
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
     _add_current_relations_section(parts, sco)
+    add_expansion_section(parts, sco)
     _add_governed_values_section(parts, sco)
     add_anchor_members_section(parts, sco)
     _add_metrics_section(parts, sco)
@@ -177,6 +181,7 @@ def _build_with_cuts(
     _add_join_section(parts, sco)
     _add_keys_and_entities_section(parts, sco)
     _add_current_relations_section(parts, sco)
+    add_expansion_section(parts, sco)
     if not skip_values:
         _add_governed_values_section(
             parts, sco, max_values=max_values,

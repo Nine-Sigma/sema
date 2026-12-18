@@ -32,11 +32,13 @@ class CypherQueries:
 
     @staticmethod
     def expand_hierarchy_anchor(max_depth: int = 3) -> str:
-        # A column member sits under the anchor directly or through a
-        # MAPS_TO_CONCEPT bridge from a source code to a standard descendant.
+        # A column member is the anchor or sits under it, directly or through a
+        # MAPS_TO_CONCEPT bridge from a source code to a standard descendant. A term in no
+        # hierarchy anchors nothing, so a leaf counts and a graph without PARENT_OF gives none.
         return (
-            f"MATCH (anchor:Term)-[:PARENT_OF*1..{max_depth}]->(d:Term) "
+            f"MATCH (anchor:Term)-[:PARENT_OF*0..{max_depth}]->(d:Term) "
             f"WHERE anchor.code = $code "
+            f"AND EXISTS {{ MATCH (anchor)-[:PARENT_OF]-(:Term) }} "
             f"AND (anchor.vocabulary_name = $vocabulary_name "
             f"OR $vocabulary_name IS NULL) "
             f"WITH DISTINCT anchor, d "

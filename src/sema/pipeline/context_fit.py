@@ -7,6 +7,7 @@ import sys
 from bisect import bisect_left
 from collections.abc import Callable
 
+from sema.consumers.nl2sql.expansion_relations import expansion_chars
 from sema.consumers.nl2sql.prompting import build_sql_prompt
 from sema.models.context import SemanticCandidateSet, SemanticContextObject
 from sema.pipeline.context import prune_to_sco
@@ -47,5 +48,7 @@ def fitted(sco: SemanticContextObject, question: str, max_chars: int,
 
 
 def _overshoot(sco: SemanticContextObject, question: str, max_chars: int, dialect: str) -> int:
-    """Above 0 when the uncut prompt is past `max_chars`."""
-    return len(build_sql_prompt(sco, question, dialect, max_chars=sys.maxsize)) - max_chars
+    """Above 0 when the uncut prompt, without the expansion relations' lines, is past
+    `max_chars`."""
+    prompt = build_sql_prompt(sco, question, dialect, max_chars=sys.maxsize)
+    return len(prompt) - expansion_chars(sco) - max_chars
