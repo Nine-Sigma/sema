@@ -3,7 +3,7 @@
 Describes and structural checks return aggregates only. Values come back only through
 ``sample_values`` and ``sample_rows`` when the evidence policy allows them, and schema text
 only through ``read_schema_text`` for a relation the structure output binds as a dictionary
-or header.
+or header; a warehouse relation's text also needs the policy to approve its columns.
 Every statement is written to the run ledger before it is issued.
 """
 
@@ -288,6 +288,11 @@ class ProfileTools:
                 f"columns {', '.join(sensitive)} of {ref.name} are bound to sensitive,"
                 " so their text is never read"
             )
+        if ref.provider == "warehouse" and not all(
+            self.values_approved(ref, column) for column in columns
+        ):
+            # a warehouse table bound as a dictionary may be misclassified data
+            return []
         quoted = [self.provider.quote(ref, column) for column in columns]
         statement = text_sql(self.provider.relation_sql(ref), quoted, limit)
         return self._run(ref, statement, value_bearing=True, schema_relation=True)

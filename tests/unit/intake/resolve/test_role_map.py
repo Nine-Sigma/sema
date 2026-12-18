@@ -184,8 +184,10 @@ def test_schema_text_is_a_fixed_sample_with_the_rows_not_shown(tmp_path: Path) -
 
     cap = int(module("sema.intake.resolve.resolve_roles_utils").SCHEMA_TEXT_SAMPLE_ROWS)
     (prompt, *_) = _role_prompts(client)
-    assert 0 < len(lines_with(prompt, "tally_field_")) <= cap
-    assert lines_with(prompt, "not shown", str(schema_rows() - cap))
+    # the approved dictionary columns also fill the Values and First rows sections
+    schema_text = prompt.split("## Values")[0]
+    assert 0 < len(lines_with(schema_text, "tally_field_")) <= cap
+    assert lines_with(schema_text, "not shown", str(schema_rows() - cap))
     scene.con.close()
 
 

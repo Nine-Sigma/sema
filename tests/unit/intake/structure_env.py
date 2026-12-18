@@ -20,7 +20,7 @@ import yaml
 from sema.binding.spec import ConceptSourceSpec, load_concept_source_spec
 from sema.ingest.duckdb_staging import Staging
 from sema.intake.land.landing import LandResult
-from sema.intake.land.profile import ProfileTools
+from sema.intake.land.profile import EvidencePolicy, ProfileTools
 from sema.intake.structure.shapes import TEMPLATES
 from sema.intake.structure.shapes.base import (
     ID_DISTINCT_RATIO_FLOOR,
@@ -81,7 +81,23 @@ def fresh_tools(source: Source, ledger_dir: Path, **kwargs: Any) -> ProfileTools
     tools = make_tools(source.tools.provider, ledger_dir, source.tools.land)
     if not kwargs:
         return tools
-    return ProfileTools(tools.provider, tools.policy, tools.ledger, land=tools.land, **kwargs)
+    policy = _dictionary_approval(source, kwargs.get("structure")) or tools.policy
+    return ProfileTools(tools.provider, policy, tools.ledger, land=tools.land, **kwargs)
+
+
+def _dictionary_approval(source: Source, structure: Any) -> EvidencePolicy | None:
+    """Approves the bound dictionary columns of a warehouse source, as a reviewer would;
+    ``read_schema_text`` reads no warehouse rows without it."""
+    if source.provider != "warehouse" or structure is None:
+        return None
+    bound = set(structure.schema_relations)
+    allowlist = frozenset(
+        (name, column)
+        for relation in source.land.relations
+        if (name := f"{relation.schema}.{relation.name}") in bound
+        for column, _ in relation.columns
+    )
+    return EvidencePolicy(tier="bounded_values", allowlist=allowlist) if allowlist else None
 
 
 def run(source: Source, tools: ProfileTools, hint: ConceptSourceSpec | None = None) -> Any:
