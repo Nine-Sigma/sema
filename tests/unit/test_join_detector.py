@@ -16,10 +16,8 @@ from sema.engine.join_detector import (
 from sema.engine.join_detector_utils import (
     enumerate_candidates_from_metadata,
     fk_name_root,
-    is_identifier_type,
     types_compatible,
 )
-from sema.engine.stage_utils import _STAGE_C_EXCLUDED_TYPES
 from sema.pipeline.orchestrate_utils import _prebuild_profiles_for_candidates
 from sema.models.assertions import AssertionPredicate
 from sema.models.extraction import ExtractedColumn
@@ -359,9 +357,11 @@ class TestEqualNameNomination:
     def _detect(self, profiles=None, covered=None, threshold=DEFAULT_MATERIALIZE_THRESHOLD):
         sampler = None if covered is None else (lambda key: {"M1", "M2", "M3", "M4", "M5"})
         containment = None if covered is None else (lambda key, values: covered)
+        contained = None if covered is None else (lambda *args: (5, covered))
         return JoinDetector(materialization_threshold=threshold).detect(
             columns=self.cols, source_schema=SCHEMA, profiles=profiles,
-            sampler=sampler, containment=containment,
+            sampler=sampler, containment=containment, contained=contained,
+            null_rows=lambda *args: 0,
         )
 
     def test_unique_referenced_side_and_contained_sample_join(self):
@@ -396,22 +396,23 @@ class TestEqualNameNomination:
         ]
         assert enumerate_candidates_from_metadata(cols) == []
 
-    def test_columns_the_semantic_stage_did_not_type_as_identifiers_are_not_proposed(self):
+    def test_equal_named_key_typed_columns_are_proposed_whatever_their_semantic_type(self):
         cols = [
             _col("batch_label", "member", sem="identifier"),
             _col("batch_label", "claim", sem="categorical"),
             _col("status", "member"),
             _col("status", "claim"),
         ]
-        assert enumerate_candidates_from_metadata(cols) == []
+        proposed = enumerate_candidates_from_metadata(cols)
+        assert all(c.by_equal_name for c in proposed)
+        assert sorted((c.pk_table, c.fk_table, c.fk_column) for c in proposed) == [
+            ("claim", "member", "batch_label"), ("claim", "member", "status"),
+            ("member", "claim", "batch_label"), ("member", "claim", "status"),
+        ]
 
-    def test_unproposed_columns_cost_no_warehouse_profile(self):
+    def test_equal_named_columns_are_profiled_whatever_their_semantic_type(self):
         lookup = MagicMock(return_value=(10, 10))
         cols = [_col("batch_label", "member", sem="categorical"), _col("batch_label", "claim")]
-        assert _prebuild_profiles_for_candidates(cols, lookup) == {}
-        lookup.assert_not_called()
-
-    def test_the_identifier_family_matches_every_identifier_type_stage_c_skips(self):
-        family = {t for t in _STAGE_C_EXCLUDED_TYPES if t.endswith("identifier")}
-        assert family and all(is_identifier_type(t) for t in family)
-        assert not any(is_identifier_type(t) for t in ("categorical", "temporal", "", None))
+        assert _prebuild_profiles_for_candidates(cols, lookup) == {
+            (SCHEMA, "member", "batch_label"): (10, 10), (SCHEMA, "claim", "batch_label"): (10, 10),
+        }

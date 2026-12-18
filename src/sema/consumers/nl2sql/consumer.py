@@ -262,7 +262,12 @@ def _repair_feedback(history: list[PlanAttempt]) -> str:
 
 
 def _extract_sql(response: Any) -> str:
-    """The reply's first fenced block, without its language tag; else the reply as written."""
+    """The reply's first fenced block, without its language tag; else the reply as written.
+
+    A fence left open runs to the end, since a reply can end or be cut before it closes.
+    """
     raw = reply_text(response).strip()
-    fenced = re.search(r"```(?:\w*[ \t]*\n|sql\b)?(.*?)```", raw, re.DOTALL | re.IGNORECASE)
+    opener, flags = r"```(?:\w*[ \t]*\n|sql\b)?", re.DOTALL | re.IGNORECASE
+    fenced = (re.search(opener + r"(.*?)```", raw, flags)
+              or re.search(opener + r"(.*\S.*)", raw, flags))
     return (fenced.group(1) if fenced else raw).strip()

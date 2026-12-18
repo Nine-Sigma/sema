@@ -45,7 +45,7 @@ htmlcov/
 coverage.xml
 
 # Docs (generated, source lives elsewhere)
-docs/
+/docs/
 backups/
 
 # Eval run artifacts — local only

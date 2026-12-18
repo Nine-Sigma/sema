@@ -411,7 +411,8 @@ class LLMClient:
             stage_name=stage_name,
             step_errors=step_errors,
         )
-        logger.warning(str(error))
+        types = "; ".join(f"{name}: {type(e).__name__}" for name, e in step_errors)
+        logger.warning(f"LLM failed for {table_ref} at stage '{stage_name}': {types}")
         raise error
 
     def _invoke_structured(self, prompt: str, schema: type[T]) -> T:

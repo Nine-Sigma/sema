@@ -88,6 +88,7 @@ def normalize_fk_to_assertion(a: Assertion) -> Assertion:
         "from_ref": _strip_trailing_segment(a.object_ref or ""),
         "to_ref": _strip_trailing_segment(a.subject_ref),
         "tier": p.get("tier"),
+        **({"cardinality": p["cardinality"]} if p.get("cardinality") else {}),
     }
     return a.model_copy(update={
         "payload": new_payload,
