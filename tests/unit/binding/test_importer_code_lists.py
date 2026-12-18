@@ -156,15 +156,13 @@ def test_code_list_above_inline_cap_without_staging_names_the_vocabulary(
         _import(spec, staging)
 
 
-def test_a_code_map_over_a_code_list_yields_source_code_to_concept_pairs(
-    staging: Staging,
-) -> None:
+
+def _code_map(staging: Staging, rows: str) -> dict[str, Any]:
     staging.execute(
-        'CREATE TABLE land."Code_Map" AS SELECT * FROM (VALUES (\'R\', 7, \'maps to\'),'
-        " ('G', 8, 'maps to'), ('B', 8, 'maps to'), ('Q', 9, 'maps to'))"
+        f'CREATE TABLE land."Code_Map" AS SELECT * FROM (VALUES {rows})'
         " t(source_code, target_id, relationship)"
     )
-    mappings = {
+    return {
         "relation": "land.Code_Map",
         "roles": {
             "subject_id": "source_code",
@@ -172,11 +170,47 @@ def test_a_code_map_over_a_code_list_yields_source_code_to_concept_pairs(
             "object_id": "target_id",
         },
     }
-    spec = _spec([_entry("Colour_Codes")], mappings=mappings)
 
-    pairs = {
-        (m.subject_id, m.predicate_id, m.object_id)
-        for m in _import(spec, staging).authored.mappings
+
+def _pairs(result: Any) -> set[tuple[str | None, str, str, str]]:
+    return {
+        (m.subject_vocabulary, m.subject_id, m.predicate_id, m.object_id)
+        for m in result.authored.mappings
     }
 
-    assert pairs == {("R", "maps to", "7"), ("G", "maps to", "8"), ("B", "maps to", "8")}
+
+def test_a_code_map_over_a_code_list_yields_source_code_to_concept_pairs(
+    staging: Staging,
+) -> None:
+    rows = "('R', 7, 'maps to'), ('G', 8, 'maps to'), ('B', 8, 'maps to'), ('Q', 9, 'maps to')"
+    spec = _spec([_entry("Colour_Codes")], mappings=_code_map(staging, rows))
+
+    result = _import(spec, staging)
+
+    assert spec.mappings is not None and "maps to" not in spec.mappings.exact_predicates
+    assert _pairs(result) == {
+        ("Colour_Codes", "R", "maps to", "7"),
+        ("Colour_Codes", "G", "maps to", "8"),
+        ("Colour_Codes", "B", "maps to", "8"),
+    }
+    assert result.authored.ambiguous_mapping_rows == 0
+
+
+def test_a_bare_code_two_code_lists_carry_is_kept_out_and_counted(
+    staging: Staging,
+) -> None:
+    staging.execute(
+        'CREATE TABLE land."Letter_Codes" AS SELECT * FROM (VALUES'
+        " ('X', 'R', 'Rho'), ('X', 'Z', 'Zeta')) t(\"KIND\", \"CODE\", \"LABEL\")"
+    )
+    rows = "('R', 7, 'maps to'), ('G', 8, 'maps to'), ('Z', 9, 'maps to')"
+    entries = [_entry("Colour_Codes"), _entry("Letter_Codes")]
+    spec = _spec(entries, mappings=_code_map(staging, rows))
+
+    result = _import(spec, staging)
+
+    assert _pairs(result) == {
+        ("Colour_Codes", "G", "maps to", "8"),
+        ("Letter_Codes", "Z", "maps to", "9"),
+    }
+    assert result.authored.ambiguous_mapping_rows == 1
