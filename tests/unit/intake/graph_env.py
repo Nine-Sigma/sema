@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 from pydantic import BaseModel
 
 from sema.ingest.duckdb_staging import Staging
-from sema.intake.resolve.output_models import ROLE_MAP_PREFIX
+from sema.intake.resolve.output_models import REFERENCE_CHOICE, ROLE_MAP_PREFIX
 from sema.intake.calls.registry import Registry, RunRecord
 from sema.models.stages import StageBBatchResult, StageBColumnResult, StageCBatchResult
 from tests.unit.intake.enrichment_env import (
@@ -46,7 +46,6 @@ VALUE_ASK, REVIEW = "value_ask", "review"
 
 STRUCTURE_BATCH = "StructureBatch_v1"
 ROLE_MAP = ROLE_MAP_PREFIX
-REFERENCE_CHOICE = "ReferenceChoice_v1"
 LAYOUT_PROPOSAL = "LayoutProposal_v1"
 CHOICE_PREFIXES = ("entry_", "role_", "reference_")
 REASONING = ("confidences", "reasons")

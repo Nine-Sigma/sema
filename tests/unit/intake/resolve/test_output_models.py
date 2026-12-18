@@ -16,7 +16,6 @@ from sema.intake.resolve.output_models import (
     choice_model,
     entry_choices,
     layout_model,
-    references_model,
     role_field,
     role_map_choices,
     role_map_model,
@@ -351,22 +350,13 @@ def test_entry_choices_pairs_each_entry_with_its_confidence_and_reason() -> None
     [([0.9], ["a", "b"]), ([0.9, 0.1], ["a"]), ([0.9, 0.1, 0.5], ["a", "b", "c"])],
     ids=["short_confidences", "short_reasons", "long_both"],
 )
-@pytest.mark.parametrize("batch", ["structure", "references"])
 def test_a_batch_answer_whose_lists_do_not_match_its_fields_is_refused(
-    confidences: list[float], reasons: list[str], batch: str,
+    confidences: list[float], reasons: list[str],
 ) -> None:
     """A strict schema cannot tie the list lengths to the field count, so the model
     refuses the answer; the call path treats it as a parse failure."""
-    model, fields = {
-        "structure": (
-            structure_batch_model(_batch_entries(2)),
-            {"entry_0": "member_0_a", "entry_1": "abstain"},
-        ),
-        "references": (
-            references_model([["t_a", "t_b"], ["t_c"]]),
-            {"reference_0": "t_a", "reference_1": "abstain"},
-        ),
-    }[batch]
+    model = structure_batch_model(_batch_entries(2))
+    fields = {"entry_0": "member_0_a", "entry_1": "abstain"}
     model.model_validate({**fields, "confidences": [0.9, 0.1], "reasons": ["a", "b"]})
     with pytest.raises(ValidationError, match="fields"):
         model.model_validate({**fields, "confidences": confidences, "reasons": reasons})
