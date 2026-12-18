@@ -9,7 +9,7 @@ per subject first (``resolve_agreement_utils``).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
@@ -28,7 +28,13 @@ from sema.intake.calls.model_calls import BudgetExceededError, ModelCalls, Promp
 from sema.intake.resolve.output_models_utils import ABSTAIN, NONE, Choice
 from sema.intake.land.profile import ProfileTools
 from sema.intake.resolve.resolve_agreement_utils import AGREED, Agreement, Reading
-from sema.intake.resolve.resolve_roles_utils import RoleAsk, ranked_first, unasked_reason
+from sema.intake.resolve.resolve_roles_utils import (
+    RoleAsk,
+    column_asks,
+    ranked_first,
+    refreshed,
+    unasked_reason,
+)
 from sema.intake.structure.shapes.base import RelationProfile
 from sema.intake.structure.structure import StructureResult
 from sema.intake.verify.base import Ambiguity, Failure
@@ -210,3 +216,21 @@ def answered(
             logger.warning(f"Roles call {key} for {ask.relation} failed: {error}")
             failed = error
     return failed
+
+
+def ask_role_maps(
+    run: RolesRun,
+    by_name: Mapping[str, RelationProfile],
+    wanted: Callable[[str], bool],
+    settle: Callable[[RoleAsk, RolesResult], None],
+) -> list[RoleAsk]:
+    """Each role map of a relation ``wanted`` picks, asked through ``settle`` over what is
+    still open when its turn comes."""
+    asks = []
+    for ask in column_asks(run.roles(), by_name):
+        current = run.roles()
+        fresh = refreshed(ask, current) if wanted(ask.relation) else None
+        if fresh is not None:
+            settle(fresh, current)
+            asks.append(fresh)
+    return asks

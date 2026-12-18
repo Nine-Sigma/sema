@@ -43,6 +43,7 @@ from sema.intake.resolve.resolve_answer_utils import (
     RoleAttempt,
     RolesRun,
     answered,
+    ask_role_maps,
     read_answer,
     recorded_entry,
 )
@@ -51,12 +52,10 @@ from sema.intake.resolve.resolve_ties import settle_ties, with_ties
 from sema.intake.resolve.resolve_roles_utils import (
     RoleAsk,
     chosen_notes,
-    column_asks,
     fitted_roles_prompt,
     map_entries,
     map_roles,
     reference_asks,
-    refreshed,
     spanned,
 )
 from sema.intake.resolve.resolve_utils import (
@@ -71,6 +70,7 @@ from sema.intake.resolve.resolve_utils import (
     retried,
     settle_choices,
 )
+from sema.intake.structure.shapes import entity_model
 from sema.intake.structure.shapes.base import RelationProfile, profile_relations
 from sema.intake.structure.shapes.precedence import STAGE
 from sema.intake.structure.structure import BoundEntry, StructureResult
@@ -239,16 +239,20 @@ def resolve_roles(
     profiles = profile_relations(land, tools, provider)
     run = RolesRun(structure, profiles, tools, calls, hint, embedder)
     by_name = {profile.ref.name: profile for profile in profiles}
-    asks = []
-    for ask in column_asks(roles, by_name):
-        current = run.roles()
-        fresh = refreshed(ask, current)
-        if fresh is not None:
-            _settle_roles(run, fresh, max_retries, current)
-            asks.append(fresh)
+    models = {
+        name for entry in structure.bound if entry.binding.template == entity_model.ID
+        for name in entry.binding.relations
+    }
+
+    def settle(ask: RoleAsk, current: RolesResult) -> None:
+        _settle_roles(run, ask, max_retries, current)
+
+    # Roles' order: the entity models, their references, then every other relation.
+    asks = ask_role_maps(run, by_name, lambda name: name in models, settle)
     references = reference_asks(run.roles())
     for ask in references:
         _settle_roles(run, ask, max_retries)
+    asks += ask_role_maps(run, by_name, lambda name: name not in models, settle)
     tied = settle_ties(run, lambda ask: _settle_roles(run, ask, max_retries), _verified)
     result = run.roles()
     logger.info(
