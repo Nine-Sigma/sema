@@ -16,6 +16,8 @@ from typing import Any
 import pytest
 import yaml
 
+from sema.log import logger
+
 from sema.graph.queries import CypherQueries
 from sema.graph.term_identity_utils import term_namespace
 from sema.ingest.duckdb_staging import Staging
@@ -190,3 +192,23 @@ def test_a_dictionary_without_hierarchy_or_map_writes_neither(
 ) -> None:
     plain = run_step(prepare_declared_step(tmp_path), _coded_step)
     assert _parent_of(plain) == set() and _maps_to(plain) == set()
+
+
+def test_a_build_with_the_gate_off_writes_nothing_and_names_the_skipped_writes(
+    tmp_path: Path,
+) -> None:
+    prepared = prepare_declared_step(tmp_path)
+    _extend_dictionary(prepared)
+    prepared.config = prepared.config.model_copy(update={"enable_fk_detection": False})
+    warnings: list[str] = []
+    sink = logger.add(lambda message: warnings.append(message.record["message"]),
+                      level="WARNING")
+    try:
+        gated = run_step(prepared, _coded_step)
+    finally:
+        logger.remove(sink)
+
+    assert gated.built().writes == [] and gated.built().members == {}
+    (warning,) = warnings
+    assert "enable_fk_detection" in warning
+    assert "PARENT_OF" in warning and "MAPS_TO_CONCEPT" in warning
