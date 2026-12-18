@@ -123,8 +123,14 @@ def _edge_bindings(
     if len(resolving) != EDGE_LINK_COUNT:
         return []
     found = []
-    for child, parent in permutations(resolving, 2):
+    # In a tree parents are fewer than children; equal counts leave both directions open.
+    directed = [
+        (c, p) for c, p in permutations(resolving, 2) if p.distinct_count <= c.distinct_count
+    ]
+    for child, parent in directed:
         failures, evidence = _acyclic(edges.ref, child.name, parent.name, tools)
+        evidence["child_distinct_count"] = float(child.distinct_count)
+        evidence["parent_distinct_count"] = float(parent.distinct_count)
         if not failures:
             slots = {CONCEPT_RELATION: concepts.ref.name, IDENTIFIER: key.name}
             slots |= {EDGE_RELATION: edges.ref.name, CHILD: child.name, PARENT: parent.name}
