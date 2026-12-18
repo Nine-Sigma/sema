@@ -43,6 +43,7 @@ from tests.unit.intake.no_hint_env import (
     csv_blocks,
     decide,
     imported,
+    A1_STRUCTURE_MOVED,
     A10_PROPERTY_SPLIT,
     KEYS_MOVED,
     keyed_marks,
@@ -95,8 +96,8 @@ STALE_DECISIONS = {
     "heldout": "the October heldout decisions file is refused by the S1 re-record"
     " (2026-12-17; undecided run open 5 structure, 7 roles); parked until Dean re-decides"
 }
-SCORECARD_MISSES = {"heldout3": HELDOUT3_UNASSEMBLED, **A10_PROPERTY_SPLIT}
-A1_MOVED = pytest.mark.xfail(A1 in KEYS_MOVED, strict=True, reason=KEYS_MOVED.get(A1, ""))
+SCORECARD_MISSES = {"heldout3": HELDOUT3_UNASSEMBLED, **A10_PROPERTY_SPLIT, **A1_STRUCTURE_MOVED}
+A1_MOVED = pytest.mark.xfail(strict=True, reason=A1_STRUCTURE_MOVED[A1])
 # A moved a1 key fails the replay first, so A1_MOVED alone marks the leg then.
 GATE_MISSES = {
     "heldout": "College Scorecard misses its gate at Review: bound_fraction 0.625 < 0.75"
@@ -235,7 +236,6 @@ def test_athena_staged_terms_equal_the_golden_concept_rows(
     ), staged
 
 
-@A1_MOVED
 def test_a1_reaches_review_with_no_hint_and_no_provider_call(runs: Runs) -> None:
     run = runs.replayed(A1)
 
@@ -293,7 +293,7 @@ def _scored_specs(outcome: Any, name: str) -> tuple[ConceptSourceSpec, ConceptSo
 
 def _scorecard_leg(name: str, cap_id: str) -> Any:
     reason = UNREVIEWED_REASON if name in UNREVIEWED else SCORECARD_MISSES.get(name)
-    raises = None if name in HELD_OUT else AssertionError
+    raises = None if name in HELD_OUT or name in A1_STRUCTURE_MOVED else AssertionError
     marks = keyed_marks(name, KEYS_MOVED, reason, raises=raises)
     return pytest.param(name, cap_id, id=f"{name}-{cap_id}", marks=marks)
 
@@ -372,7 +372,7 @@ def test_undecided_held_out_source_has_no_open_entry_and_no_decisions_file(
 
 
 @pytest.mark.parametrize(
-    "name", [keyed_param(name, KEYS_MOVED, STALE_DECISIONS) for name in REPLAYED]
+    "name", [keyed_param(name, KEYS_MOVED, STALE_DECISIONS | A1_STRUCTURE_MOVED) for name in REPLAYED]
 )
 def test_a_review_with_a_binding_and_no_open_entry_presents_a_spec(runs: Runs, name: str) -> None:
     outcome = _settled_outcome(runs, name)

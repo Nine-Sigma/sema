@@ -3,12 +3,11 @@
   "provider": "openrouter",
   "model": "openai/gpt-6-luna",
   "prompt_versions": [
-    "roles v2",
     "structure v1"
   ],
-  "calls": 7,
-  "tokens": 28148,
-  "cost": 0.0058616,
+  "calls": 1,
+  "tokens": 9385,
+  "cost": 0.0016193,
   "approver": null,
   "value_asks": 0,
   "agreement": true
