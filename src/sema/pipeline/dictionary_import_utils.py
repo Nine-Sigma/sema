@@ -186,8 +186,12 @@ def _mapped_pairs(
         for m in kept if m.subject_vocabulary is not None
     )
     if len(kept) < len(mappings):
-        logger.info(f"Map relation of {spec.id}: {len(mappings) - len(kept)} of "
-                    f"{len(mappings)} rows have no exact predicate; no MAPS_TO_CONCEPT edge")
+        code_map = ("mappings", "code_map") in [(e.section, e.template) for e in spec.shape or []]
+        reason = (" (the code_map predicate value was withheld under the value tier, so 0 "
+                  "code_map edges are written)" if code_map and not kept else "")
+        logger.warning(f"Map relation of {spec.id}: {len(mappings) - len(kept)} of "
+                       f"{len(mappings)} rows have no exact predicate; no MAPS_TO_CONCEPT "
+                       f"edge{reason}")
     if len(pairs) < len(kept):
         logger.info(f"Map relation of {spec.id}: {len(kept) - len(pairs)} of "
                     f"{len(kept)} rows name a concept, which has no member key; "
