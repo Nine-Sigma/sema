@@ -211,7 +211,9 @@ class SArmContext:
         self.last_embedding_usd = self.embedding_usd_per_1m / 1e6 * sum(
             map(self.harness.context.estimate_tokens, embedded))
         tokens = self.harness.context.estimate_tokens(supplied.text)
-        overflow = tokens > self.budget or any(
+        counted = getattr(supplied, "budgeted", None)
+        counted_tokens = tokens if counted is None else self.harness.context.estimate_tokens(counted)
+        overflow = counted_tokens > self.budget or any(
             f.message.split(":")[0] == OVERFLOW_FINDING for f in supplied.findings)
         return self.harness.models.ArmContext(
             "S", self.harness.context.ARM_A_DIALECT, supplied.text, tokens, self.budget, overflow

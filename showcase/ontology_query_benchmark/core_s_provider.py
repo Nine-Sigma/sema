@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sema.connectors.duckdb import DuckDBConnector
+from sema.consumers.nl2sql.expansion_relations import add_expansion_section
 from sema.consumers.nl2sql.prompting import render_sections
 from sema.models.context import (
     JoinPredicate,
@@ -32,6 +33,8 @@ class CoreSContext:
     identity: str
     findings: tuple[Any, ...] = ()
     embedded: tuple[str, ...] = ()
+    # The text the budget counts: without the expansion relations' lines, as the core fit.
+    budgeted: str | None = None
 
 
 class CoreSContextProvider:
@@ -60,9 +63,14 @@ class CoreSContextProvider:
             sco = fit_context(found, question, max_chars=self.max_chars, dialect=self.dialect,
                               sco_filter=denied_out)  # fmt: skip
         self.last_sco = sco
-        text = "\n".join(render_sections(sco, self.dialect))
+        sections = render_sections(sco, self.dialect)
+        expansion: list[str] = []
+        add_expansion_section(expansion, sco)
+        text = "\n".join(sections)
+        budgeted = "\n".join(p for p in sections if p not in expansion)
         embedded = tuple(self.embedder.texts) if self.embedder is not None else ()
-        return CoreSContext(text, hashlib.sha256(text.encode()).hexdigest(), embedded=embedded)
+        return CoreSContext(text, hashlib.sha256(text.encode()).hexdigest(), embedded=embedded,
+                            budgeted=budgeted)
 
 
 class CountingEmbedder:

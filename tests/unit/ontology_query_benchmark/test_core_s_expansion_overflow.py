@@ -10,7 +10,7 @@ import pytest
 
 from showcase.ontology_query_benchmark import runner_utils as ru
 from showcase.ontology_query_benchmark.core_s_provider import CoreSContextProvider
-from tests.unit.test_nl2sql_expansion_relations import _anchor, _section, _sco
+from tests.unit.test_nl2sql_expansion_relations import _anchor, _sco, _section
 
 pytestmark = pytest.mark.unit
 
