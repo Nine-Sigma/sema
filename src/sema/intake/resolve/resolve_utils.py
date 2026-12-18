@@ -327,7 +327,7 @@ def _relation(
     if schema_rows:
         lines.append("schema text:")
         lines += [f"- {' | '.join(map(str, row))}" for row in schema_rows]
-    if hidden:
+    if schema_rows and hidden:
         lines.append(
             f"{hidden} more rows not shown; the rows above come first in order of the text"
             " columns"

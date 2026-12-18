@@ -62,7 +62,7 @@ The tabular loader picks the header as the first of the first 50 rows where at l
 - `check_join`, `check_hierarchy`, `count_distinct`, `count_where`, `check_levels`, and `check_paths` return aggregates only. A join check across providers is refused before any statement.
 - `sample_values` returns values only when the policy allows them for that column.
 - `read_schema_text` is the schema-relation rule: once Structure binds a relation as an `entity_model` dictionary or header, its rows describe another relation's schema, so its text may be read under any tier. The statement is logged with `value_bearing: true` and `schema_relation: true`. Any other relation, and any column in `policy.sensitive`, is refused. The audit rule under `metadata_only` is that every value-bearing statement in the Structure and Roles stages carries `schema_relation: true`.
-- A relation on the `warehouse` provider needs a tier that approves every requested column (`values_approved`); otherwise `read_schema_text` returns no rows and issues no statement, so a warehouse data table misread as a dictionary leaks nothing under `metadata_only`.
+- A relation on the `warehouse` provider needs a tier that approves every requested column (`values_approved`); otherwise `read_schema_text` returns no rows and issues no statement, so a warehouse data table misread as a dictionary leaks nothing under `metadata_only`. The refusal holds a `NeedsValues` ask for the unapproved columns, so Review shows it, and logs one line. An approved warehouse dictionary is read whole, with no row limit, because a reviewer approved it.
 
 ## Structure
 

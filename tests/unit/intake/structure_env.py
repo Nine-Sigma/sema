@@ -81,15 +81,17 @@ def fresh_tools(source: Source, ledger_dir: Path, **kwargs: Any) -> ProfileTools
     tools = make_tools(source.tools.provider, ledger_dir, source.tools.land)
     if not kwargs:
         return tools
-    policy = _dictionary_approval(source, kwargs.get("structure")) or tools.policy
+    policy = _dictionary_approval(source, kwargs.get("structure"), tools.policy)
     return ProfileTools(tools.provider, policy, tools.ledger, land=tools.land, **kwargs)
 
 
-def _dictionary_approval(source: Source, structure: Any) -> EvidencePolicy | None:
+def _dictionary_approval(
+    source: Source, structure: Any, policy: EvidencePolicy
+) -> EvidencePolicy:
     """Approves the bound dictionary columns of a warehouse source, as a reviewer would;
     ``read_schema_text`` reads no warehouse rows without it."""
     if source.provider != "warehouse" or structure is None:
-        return None
+        return policy
     bound = set(structure.schema_relations)
     allowlist = frozenset(
         (name, column)
@@ -97,7 +99,11 @@ def _dictionary_approval(source: Source, structure: Any) -> EvidencePolicy | Non
         if (name := f"{relation.schema}.{relation.name}") in bound
         for column, _ in relation.columns
     )
-    return EvidencePolicy(tier="bounded_values", allowlist=allowlist) if allowlist else None
+    if not allowlist:
+        return policy
+    update = {"tier": "bounded_values", "allowlist": policy.allowlist | allowlist}
+    approved: EvidencePolicy = policy.model_copy(update=update)
+    return approved
 
 
 def run(source: Source, tools: ProfileTools, hint: ConceptSourceSpec | None = None) -> Any:

@@ -49,6 +49,7 @@ from tests.unit.intake.graph_env import (
     ACRIS_DESCRIPTOR,
     APPROVER,
     STRUCTURE_BATCH,
+    VALUE_ASK,
     Answer,
     choose_flat_lists,
     choosing,
@@ -244,7 +245,12 @@ def test_several_entity_model_bindings_stay_bound_and_assemble(tmp_path: Path) -
         defaults={STRUCTURE_BATCH: choosing(lambda found: found.startswith(f"{ENTITY_MODEL}("))}
     )
     with _opened(two_flat_tables) as connector:
-        outcome = _discover(tmp_path, connector, client)
+        asked = _discover(tmp_path, connector, client)
+        # each warehouse table bound as its own entity_model asks before its text is read
+        assert asked.node == VALUE_ASK, asked.node
+        outcome = graph().approve_values(
+            asked.run_id, client=client, warehouse=connector, **settings(tmp_path)
+        )
 
     _assert_stays_bound(outcome)
     assert outcome.payload["spec"] is not None

@@ -289,13 +289,17 @@ class ProfileTools:
                 f"columns {', '.join(sensitive)} of {ref.name} are bound to sensitive,"
                 " so their text is never read"
             )
-        unapproved = [c for c in columns if not self.values_approved(ref, c)]
-        if ref.provider == "warehouse" and unapproved:
+        if ref.provider == "warehouse" and (
+            unapproved := tuple(c for c in columns if not self.values_approved(ref, c))
+        ):
             # a warehouse table bound as a dictionary may be misclassified data
-            logger.info(
-                "schema text of {} not read: {} of {} columns unapproved under {}",
-                ref.name, len(unapproved), len(columns), self.policy.tier,
-            )
+            request = NeedsValues(relation=ref.name, columns=unapproved)
+            if request not in self.value_requests:
+                self.value_requests.append(request)
+                logger.info(
+                    "schema text of {} not read: {} of {} columns unapproved under {}",
+                    ref.name, len(unapproved), len(columns), self.policy.tier,
+                )
             return []
         quoted = [self.provider.quote(ref, column) for column in columns]
         statement = text_sql(self.provider.relation_sql(ref), quoted, limit)
