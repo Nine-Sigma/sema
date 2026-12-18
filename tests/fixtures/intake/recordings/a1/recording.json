@@ -6,9 +6,9 @@
     "roles v2",
     "structure v1"
   ],
-  "calls": 9,
-  "tokens": 35842,
-  "cost": 0.0094958,
+  "calls": 7,
+  "tokens": 28148,
+  "cost": 0.0058616,
   "approver": null,
   "value_asks": 0,
   "agreement": true

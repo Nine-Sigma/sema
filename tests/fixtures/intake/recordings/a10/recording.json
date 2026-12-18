@@ -5,9 +5,9 @@
   "prompt_versions": [
     "roles v2"
   ],
-  "calls": 32,
-  "tokens": 62543,
-  "cost": 0.012846699999999997,
+  "calls": 18,
+  "tokens": 47548,
+  "cost": 0.0139692,
   "approver": null,
   "value_asks": 0,
   "agreement": true

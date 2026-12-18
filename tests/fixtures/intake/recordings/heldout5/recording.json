@@ -7,8 +7,8 @@
     "structure v1"
   ],
   "calls": 5,
-  "tokens": 15973,
-  "cost": 0.0045393,
+  "tokens": 16233,
+  "cost": 0.004509300000000001,
   "approver": null,
   "value_asks": 0,
   "agreement": true
