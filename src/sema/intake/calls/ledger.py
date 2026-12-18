@@ -88,14 +88,21 @@ class RunLedger:
         )
         return key
 
+    def recorded(self, model: str, prompt: str, schema_name: str) -> dict[str, Any] | None:
+        """The stored answer of a call, read without logging a replay."""
+        path = self._call_path(prompt_hash(model, prompt, schema_name))
+        if not path.is_file():
+            return None
+        output: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["output"]
+        return output
+
     def replay(
         self, model: str, prompt: str, schema_name: str, *, stage: str = REPLAY_KIND
     ) -> dict[str, Any] | None:
-        key = prompt_hash(model, prompt, schema_name)
-        path = self._call_path(key)
-        if not path.is_file():
+        recorded = self.recorded(model, prompt, schema_name)
+        if recorded is None:
             return None
-        recorded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["output"]
+        key = prompt_hash(model, prompt, schema_name)
         payload = {"prompt_hash": key, "model": model, "schema_name": schema_name}
         self.event(stage, REPLAY_KIND, payload)
         return recorded

@@ -12,9 +12,10 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, create_model, model_validator
 
 from sema.intake.roles import lexicon
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from sema.intake.resolve.output_models_utils import (
     ABSTAIN,
     MAX_SCHEMA_KEYS,
@@ -24,15 +25,17 @@ from sema.intake.resolve.output_models_utils import (
     checked_key_count,
     checked_name,
     enum_type,
+    lists_match_fields,
     read_choices,
+    reasoning_lists,
     refuse_sentinel,
 )
 from sema.intake.structure.shapes import TEMPLATES
 
 MAX_STRUCTURE_BATCH = 50
 STRUCTURE_BATCH = "StructureBatch_v1"
-ROLE_MAP_PREFIX, ROLE_MAP_VERSION = "RoleMap", "_v1"
-REFERENCE_CHOICE = "ReferenceChoice_v1"
+ROLE_MAP_PREFIX, ROLE_MAP_VERSION = "RoleMap", "_v2"
+REFERENCE_CHOICE = "ReferenceChoice_v2"
 LAYOUT_PROPOSAL = "LayoutProposal_v1"
 ENTRY_CHOICE = "EntryChoice_v1"
 ENTRY_PREFIX = "entry_"
@@ -46,14 +49,22 @@ NOT_IN_NAME = re.compile(r"\W+")
 
 Fields = dict[str, Any]
 
-# The two reasoning lists take the remaining keys under the cap.
-MAX_REFERENCE_BATCH = MAX_SCHEMA_KEYS - len(("confidences", "reasons"))
+# Each reference entry takes two keys under the cap: its choice and its reason.
+MAX_REFERENCE_BATCH = MAX_SCHEMA_KEYS // 2
 
 
-def _build(name: str, fields: Fields) -> type[BaseModel]:
+def _build(name: str, fields: Fields, validators: Fields | None = None) -> type[BaseModel]:
     checked_key_count(name, len(fields))
-    model: type[BaseModel] = create_model(name, __config__=FORBID_EXTRA, **fields)
+    model: type[BaseModel] = create_model(
+        name, __config__=FORBID_EXTRA, __validators__=validators, **fields
+    )
     return model
+
+
+def _build_batch(name: str, fields: Fields) -> type[BaseModel]:
+    """A batch model: its fields, the reasoning lists, and the check that ties them."""
+    validators = {"lists_match_fields": model_validator(mode="after")(lists_match_fields)}
+    return _build(name, fields | _reasoning_lists(), validators)
 
 
 def _abstainable(members: Sequence[str], what: str) -> Any:
@@ -67,7 +78,8 @@ def _optional(members: Sequence[str], what: str) -> Any:
 
 
 def _reasoning_lists() -> Fields:
-    return {"confidences": (list[float], ...), "reasons": (list[str], ...)}
+    confidences, reasons = reasoning_lists()
+    return {confidences: (list[float], ...), reasons: (list[str], ...)}
 
 
 def choice_model(name: str, members: Sequence[str]) -> type[BaseModel]:
@@ -94,7 +106,7 @@ def structure_batch_model(entries: Sequence[Sequence[str]]) -> type[BaseModel]:
         entry_field(index): (_abstainable(members, entry_field(index)), ...)
         for index, members in enumerate(entries)
     }
-    return _build(STRUCTURE_BATCH, fields | _reasoning_lists())
+    return _build_batch(STRUCTURE_BATCH, fields)
 
 
 def role_field(role: str) -> str:
@@ -118,13 +130,22 @@ def role_map_fields(
     return found
 
 
+def reason_field(field: str) -> str:
+    return f"{field}_reason"
+
+
 def role_map_model(roles_models: Mapping[str, type[BaseModel]]) -> type[BaseModel]:
     """One string field per role of every section's role model, holding a column or
-    ``none``, plus the reasoning lists; no enum, so the model may name any column."""
+    ``none``, each followed by its own reason field; no enum, so the model may name any
+    column. A reason per field lets the schema require one reason for every role."""
     names = "".join(model.__name__ for model in roles_models.values())
-    fields: Fields = {field: (str, ...) for field, _, _ in role_map_fields(roles_models)}
-    name = checked_name(f"{ROLE_MAP_PREFIX}{names}{ROLE_MAP_VERSION}")
-    return _build(name, fields | _reasoning_lists())
+    roles = [field for field, _, _ in role_map_fields(roles_models)]
+    if clashes := sorted(set(roles) & {reason_field(field) for field in roles}):
+        raise ValueError(f"role fields {clashes} name another role's reason field")
+    fields: Fields = {}
+    for field in roles:
+        fields |= {field: (str, ...), reason_field(field): (str, ...)}
+    return _build(checked_name(f"{ROLE_MAP_PREFIX}{names}{ROLE_MAP_VERSION}"), fields)
 
 
 def reference_field(index: int) -> str:
@@ -132,16 +153,17 @@ def reference_field(index: int) -> str:
 
 
 def references_model(entries: Sequence[Sequence[str]]) -> type[BaseModel]:
-    """One field per open reference entry of a relation, each over that entry's members."""
+    """One field per open reference entry of a relation, each over that entry's members
+    and followed by its own reason field, as a role map's fields are."""
     if len(entries) > MAX_REFERENCE_BATCH:
         raise ValueError(
             f"{len(entries)} reference entries exceed the batch limit {MAX_REFERENCE_BATCH}"
         )
-    fields: Fields = {
-        reference_field(index): (_abstainable(members, reference_field(index)), ...)
-        for index, members in enumerate(entries)
-    }
-    return _build(REFERENCE_CHOICE, fields | _reasoning_lists())
+    fields: Fields = {}
+    for index, members in enumerate(entries):
+        field = reference_field(index)
+        fields |= {field: (_abstainable(members, field), ...), reason_field(field): (str, ...)}
+    return _build(REFERENCE_CHOICE, fields)
 
 
 def slot_field(slot: str) -> str:
@@ -185,19 +207,25 @@ def layout_model(
     return _build(LAYOUT_PROPOSAL, fields)
 
 
-def entry_choices(answer: BaseModel, count: int) -> list[Choice] | None:
-    """A batch answer's choices in entry order, or None when it failed (lists misaligned)."""
+def entry_choices(answer: BaseModel, count: int) -> list[Choice]:
+    """A batch answer's choices in entry order."""
     return read_choices(answer, [entry_field(index) for index in range(count)])
 
 
-def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice] | None:
-    """A role map's answers in field order, or None when it failed (lists misaligned)."""
-    return read_choices(answer, list(fields))
+def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
+    """A role map's answers in field order, each with its reason; the model states no
+    confidence, so each takes the model source's ordinal value."""
+    confidence = SOURCE_CONFIDENCE["model"]
+    return [
+        (str(getattr(answer, field)), confidence, str(getattr(answer, reason_field(field))))
+        for field in fields
+    ]
 
 
-def reference_choices(answer: BaseModel, count: int) -> list[Choice] | None:
-    """A references answer's choices in entry order, or None when it failed."""
-    return read_choices(answer, [reference_field(index) for index in range(count)])
+def reference_choices(answer: BaseModel, count: int) -> list[Choice]:
+    """A references answer's choices in entry order, each with its reason; the model states
+    no confidence, so each takes the model source's ordinal value."""
+    return role_map_choices(answer, [reference_field(index) for index in range(count)])
 
 
 def _sample_members(prefix: str, count: int) -> list[str]:

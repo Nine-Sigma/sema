@@ -9,7 +9,8 @@ can choose a member the model rejected; one bound by code offers its own binding
 
 from __future__ import annotations
 
-from sema.intake.roles.eligibility_spec_utils import JOINT_TEMPLATES, MERGED_SECTIONS
+from sema.intake.roles.eligibility_spec_utils import JOINT_TEMPLATES
+from sema.intake.roles.eligibility_text_utils import MERGED_SECTIONS
 from sema.intake.structure.shapes import filled_sections
 from sema.intake.structure.shapes.precedence import STAGE, member
 from sema.intake.structure.structure import BoundEntry, StructureResult

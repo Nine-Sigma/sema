@@ -32,10 +32,10 @@ from sema.intake.roles.eligibility_utils import (
 from sema.intake.land.landing import LOCATOR_COLUMN
 from sema.intake.land.loaders.tabular_utils import EMPTY_COLUMN_PREFIX
 from sema.intake.land.profile import ProfileTools
-from sema.intake.structure.shapes import concept_list, entity_model
+from sema.intake.structure.shapes import concept_list, entity_model, filled_sections
 from sema.intake.structure.shapes.base import RelationProfile, RelationSignature, SlotBinding, is_text
 from sema.intake.structure.shapes.base_utils import section_of
-from sema.intake.structure.structure import StructureResult
+from sema.intake.structure.structure import BoundEntry, StructureResult
 from sema.intake.structure.structure_hint_utils import SECTION_SEPARATOR
 from sema.intake.verify.base import Ambiguity
 from sema.log import logger
@@ -48,6 +48,8 @@ CODE_LISTS = next(
     if list[CodeListSpec] in get_args(field.annotation)
 )
 SECTION_MEMBERS = (CONCEPTS, CODE_LISTS)
+# Sections whose bindings add up rather than compete; every other section takes one binding.
+MERGED_SECTIONS = frozenset({CODE_LISTS})
 SECTION_SUBJECT = "section"
 NO_REFERENCE_HINT = "no_reference"
 JOIN_WITHOUT_COLUMNS = "declared_join_without_columns"
@@ -261,13 +263,16 @@ def resolve_sections(
 ) -> tuple[StructureResult, list[Ambiguity]]:
     """A concept list is a code list once any property's domain resolves to it; otherwise
     a stated choice for its ``<relation>.section`` subject settles it, and a later concept
-    list with the same signature inherits that choice with ``source: memory``."""
+    list with the same signature inherits that choice with ``source: memory``. A list
+    still open once every binding is read takes the one member no binding already fills."""
     referenced: dict[str, list[str]] = {}
     for role in references:
         if role.role == VOCABULARY_ROLE and role.choice not in (None, lexicon.NO_REFERENCE):
             referenced.setdefault(str(role.choice), []).append(f"{role.relation}.{role.subject}")
     remembered: dict[RelationSignature, StatedChoice] = {}
-    bound, open_sections = [], []
+    bound: list[BoundEntry] = []
+    open_sections: list[Ambiguity] = []
+    pending: list[tuple[int, int, str]] = []
     for entry in structure.bound:
         binding = entry.binding
         if binding.template != concept_list.ID or binding.section is not None:
@@ -292,9 +297,35 @@ def resolve_sections(
             remembered.setdefault(signature, _recalled(stated))
             binding = binding.model_copy(update={"section": decided})
             entry = entry.model_copy(update={"binding": binding})
+        listed = _with_stated_section(listed, stated)
+        if listed.source is None:
+            pending.append((len(bound), len(open_sections), vocabulary))
         bound.append(entry)
-        open_sections.append(_with_stated_section(listed, stated))
+        open_sections.append(listed)
+    _eliminated(bound, open_sections, pending)
     return structure.model_copy(update={"bound": tuple(bound)}), open_sections
+
+
+def _eliminated(
+    bound: list[BoundEntry], open_sections: list[Ambiguity], pending: list[tuple[int, int, str]]
+) -> None:
+    """Each pending list settles by code on the one section member no binding fills, since
+    a single-valued section takes one binding whatever the binding order."""
+    filled = {
+        name.partition(SECTION_SEPARATOR)[0]
+        for entry in bound
+        for name in filled_sections(entry.binding)
+    }
+    left = [member for member in SECTION_MEMBERS if member not in filled - MERGED_SECTIONS]
+    if len(left) != 1:
+        return
+    code = StatedChoice(choice=left[0], source="code", confidence=SOURCE_CONFIDENCE["code"])
+    for at, listed_at, vocabulary in pending:
+        binding = bound[at].binding.model_copy(
+            update={"section": _stated_section(code, vocabulary)}
+        )
+        bound[at] = bound[at].model_copy(update={"binding": binding})
+        open_sections[listed_at] = _with_stated_section(open_sections[listed_at], code)
 
 
 def _recalled(stated: StatedChoice) -> StatedChoice:

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import BaseModel
 
 from sema.intake.calls.ledger_utils import prompt_hash
-from sema.llm_client import LLMClient
+from sema.intake.resolve.output_models import structure_batch_model
+from sema.llm_client import LLMClient, LLMStageError
 from sema.models.config import LLMConfig
 from tests.unit.intake.model_calls_env import (
     MODEL,
@@ -23,6 +27,7 @@ from tests.unit.intake.model_calls_env import (
     files_under,
     intake_config,
     record_in,
+    record_raw,
     wired_run,
 )
 
@@ -259,3 +264,88 @@ def test_a_fallback_inside_the_client_is_one_call_served_by_the_plain_path(
     assert run.calls.call(STAGE, PROMPT, Choice_v1) == choice("b")
     assert run.row().model_calls == 1
     assert [e["payload"]["path"] for e in run.events("call")] == ["plain_invoke"]
+
+
+def _batch() -> type[BaseModel]:
+    return structure_batch_model([["a", "b"]])
+
+
+def _misaligned_output() -> dict[str, Any]:
+    """An answer listing two confidences and one reason for its one field."""
+    return {"entry_0": "a", "confidences": [0.9, 0.1], "reasons": ["named in the header"]}
+
+
+def _fresh(model: type[BaseModel]) -> BaseModel:
+    return model(entry_0="b", confidences=[0.8], reasons=["fits"])
+
+
+def test_a_recording_that_fails_its_output_model_is_a_miss(tmp_path: Path) -> None:
+    model = _batch()
+    recordings = tmp_path / "recordings"
+    key = record_raw(recordings, model.__name__, _misaligned_output())
+    fresh = _fresh(model)
+    run = wired_run(tmp_path, fake_client([fresh]), intake_config(recordings_dir=recordings))
+
+    with patch("sema.intake.calls.model_calls.logger") as log:
+        assert run.calls.call(STAGE, PROMPT, model) == fresh
+
+    run.client.invoke.assert_called_once()
+    assert run.call_record(key)["output"] == fresh.model_dump(mode="json")
+    assert run.events("replay") == []
+    assert log.warning.call_count == 1 and key in str(log.warning.call_args)
+
+
+def test_a_ledger_call_that_fails_its_output_model_is_a_miss(tmp_path: Path) -> None:
+    model = _batch()
+    fresh = _fresh(model)
+    run = wired_run(tmp_path, fake_client([fresh]))
+    key = run.ledger.record_call(MODEL, PROMPT, model.__name__, _misaligned_output(), 10)
+
+    assert run.calls.call(STAGE, PROMPT, model) == fresh
+
+    run.client.invoke.assert_called_once()
+    assert run.call_record(key)["output"] == fresh.model_dump(mode="json")
+    assert run.events("replay") == []
+    assert [e["payload"]["prompt_hash"] for e in run.events("call")] == [key]
+
+
+def _misaligned_provider(plain_reply: str) -> MagicMock:
+    """Structured output fails to validate the answer, as a provider SDK parse does."""
+    model = _batch()
+    provider = MagicMock()
+    structured = provider.with_structured_output.return_value
+    structured.invoke.side_effect = lambda _: model.model_validate(_misaligned_output())
+    provider.invoke.return_value = MagicMock(content=plain_reply)
+    return provider
+
+
+@pytest.mark.parametrize("plain_aligned", [False, True], ids=["still_misaligned", "aligned"])
+def test_a_misaligned_answer_is_asked_again_a_bounded_number_of_times(
+    tmp_path: Path, plain_aligned: bool
+) -> None:
+    """With a provider whose structured step raises, the client reads a refused answer as a
+    transient parse error: the structured step is retried up to its attempt limit, then the
+    plain step asks once, then the call fails. A provider that returns the parse error
+    instead of raising makes one structured and one plain request. The run counts one call
+    for the whole chain either way."""
+    model = _batch()
+    reply = _fresh(model).model_dump_json() if plain_aligned else json.dumps(_misaligned_output())
+    provider = _misaligned_provider(reply)
+    client = LLMClient(
+        provider, retry_max_attempts=3, retry_base_delay=0.0, retry_jitter=0.0,
+        use_structured_output="true",
+    )
+    run = wired_run(tmp_path, fake_client())
+    run.calls = type(run.calls)(client, run.ledger, run.registry, run.run_id, intake_config())
+
+    if plain_aligned:
+        assert run.calls.call(STAGE, PROMPT, model) == _fresh(model)
+    else:
+        with pytest.raises(LLMStageError):
+            run.calls.call(STAGE, PROMPT, model)
+        assert len(run.events("call_failed")) == 1
+        assert run.call_files() == []
+
+    assert provider.with_structured_output.return_value.invoke.call_count == 3
+    assert provider.invoke.call_count == 1
+    assert run.row().model_calls == 1

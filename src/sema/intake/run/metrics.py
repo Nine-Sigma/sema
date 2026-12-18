@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sema.intake.roles.eligibility_spec_utils import RolesResult
 from sema.intake.land.landing import LandResult
+from sema.intake.calls.embedding_meter import EmbeddingUse
 from sema.intake.calls.registry import RunRecord
 from sema.intake.structure.shapes import ignore
 from sema.intake.structure.structure import StructureResult
@@ -32,6 +33,11 @@ class RunMetrics(BaseModel):
     tokens: int
     cost: float
     value_asks: int
+    # Defaults keep a run written before embedding metering readable.
+    embedding_calls: int = 0
+    embedding_texts: int = 0
+    embedding_tokens: int = 0
+    embedding_cost: float = 0.0
 
 
 def run_metrics(
@@ -43,6 +49,7 @@ def run_metrics(
     proposals_made: int = 0,
     proposals_bound: int = 0,
     value_asks: int = 0,
+    embeddings: EmbeddingUse | None = None,
 ) -> RunMetrics:
     relations = len(land.relations)
     bound = len({name for entry in structure.bound for name in entry.binding.relations})
@@ -64,6 +71,7 @@ def run_metrics(
         tokens=record.tokens,
         cost=record.cost,
         value_asks=value_asks,
+        **(embeddings or EmbeddingUse()).model_dump(),
     )
 
 

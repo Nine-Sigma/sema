@@ -34,6 +34,10 @@ METRIC_NAMES = {
     "tokens",
     "cost",
     "value_asks",
+    "embedding_calls",
+    "embedding_texts",
+    "embedding_tokens",
+    "embedding_cost",
 }
 
 

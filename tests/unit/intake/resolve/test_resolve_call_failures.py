@@ -4,8 +4,9 @@ A call that exhausts the client's chain (``LLMStageError``) or is refused by the
 (``BudgetExceededError``) is not a choice that failed a check, so the Structure and Roles
 resolvers make no second call for that ask: the entries stay open with the failure as
 their reason, the error text stays in the ledger event and the reason, and the resolver
-returns so the run reaches Review. A verifier failure or a misaligned answer is still
-re-asked at most once (S5 decision 2, one constant for both stages). Whatever note
+returns so the run reaches Review. A verifier failure is still re-asked at most once (S5
+decision 2, one constant for both stages); a misaligned answer fails its call
+(``test_resolve_misaligned``). Whatever note
 reaches a re-ask prompt carries no run id and no provider or exception text, so every call
 key is the same in any run.
 """
@@ -23,8 +24,7 @@ import pytest
 from pydantic import BaseModel
 
 from sema.intake.calls.ledger_utils import prompt_hash
-from sema.intake.resolve.output_models import ROLE_PREFIX, STRUCTURE_BATCH
-from sema.intake.resolve.output_models_utils import ABSTAIN
+from sema.intake.resolve.output_models import STRUCTURE_BATCH
 from sema.llm_client import LLMStageError
 from tests.unit.intake.model_calls_env import MODEL, WiredRun, intake_config, stats, wired_run
 from tests.unit.intake.resolve_roles_env import (
@@ -77,26 +77,6 @@ def failing_after(client: MagicMock, answered: int) -> MagicMock:
         if count[0] > answered:
             raise provider_error()
         return answer(*args, **kwargs)  # type: ignore[no-any-return]
-
-    client.invoke.side_effect = _invoke
-    return client
-
-
-def misaligned() -> MagicMock:
-    """A mocked `LLMClient` choosing a member for every field but listing no confidence."""
-    client = MagicMock()
-    client.last_stats = stats()
-    client.last_path = None
-
-    def _invoke(prompt: str, output_model: type[BaseModel], **_: Any) -> BaseModel:
-        client.last_path = "structured_output"
-        properties = output_model.model_json_schema()["properties"]
-        chosen = {
-            name: next(value for value in field["enum"] if value != ABSTAIN)
-            for name, field in properties.items()
-            if "enum" in field
-        } | {name: "none" for name in properties if name.startswith(ROLE_PREFIX)}
-        return output_model(**chosen, confidences=[], reasons=[])
 
     client.invoke.side_effect = _invoke
     return client
@@ -249,11 +229,10 @@ def test_roles_budget_refusal_is_refused_once_per_key(
         assert left.reason is not None and "budget" in left.reason
 
 
-@pytest.mark.parametrize("failing_choice", ["verifier", "misaligned"])
 def test_roles_failed_choice_is_still_re_asked_once(
-    roles_conflict: Synthetic, tmp_path: Path, failing_choice: str
+    roles_conflict: Synthetic, tmp_path: Path
 ) -> None:
-    client = answering(shared_column) if failing_choice == "verifier" else misaligned()
+    client = answering(shared_column)
     watch = watched(tmp_path, client)
 
     resolved_roles(roles_conflict, watch, tmp_path)
@@ -345,11 +324,10 @@ def test_structure_budget_refusal_is_refused_once_per_key(
         assert ambiguity.reason is not None and "budget" in ambiguity.reason
 
 
-@pytest.mark.parametrize("failing_choice", ["verifier", "misaligned"])
 def test_structure_failed_choice_is_still_re_asked_once(
-    structure_conflict: Source, tmp_path: Path, failing_choice: str
+    structure_conflict: Source, tmp_path: Path
 ) -> None:
-    client = structure_answering(claim_own) if failing_choice == "verifier" else misaligned()
+    client = structure_answering(claim_own)
     watch = watched(tmp_path, client)
 
     resolved_structure(structure_conflict, watch, tmp_path)

@@ -94,6 +94,7 @@ SEEDED_METRICS = {
     "relations": 3, "ignored": {"empty": 1}, "bound": 2, "bound_fraction": 2 / 3,
     "open_structure": 1, "open_roles": 0, "proposals_made": 0, "proposals_bound": 0,
     "model_calls": 4, "tokens": 6000, "cost": 0.024, "value_asks": 0,
+    "embedding_calls": 0, "embedding_texts": 0, "embedding_tokens": 0, "embedding_cost": 0.0,
 }
 
 

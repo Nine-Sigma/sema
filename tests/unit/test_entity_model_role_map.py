@@ -1,6 +1,7 @@
 """The per-file entity identity is settled by code: it adds no role and moves no call key.
 
-The snapshot was taken on the tree before ``PerFileEntry.identity`` existed (c9ec826).
+The snapshot was taken on the tree before ``PerFileEntry.identity`` existed (c9ec826) and
+retaken when role maps moved to one reason per field (RoleMap _v2, S1).
 """
 
 from __future__ import annotations
@@ -15,13 +16,13 @@ from sema.intake.resolve.output_models import role_map_model
 
 pytestmark = pytest.mark.unit
 
-ROLE_MAP_NAME = "RoleMapEntityModelRoles_v1"
-ROLE_MAP_FIELDS = [
+ROLE_MAP_NAME = "RoleMapEntityModelRoles_v2"
+ROLE_ANSWERS = [
     "role_property", "role_type", "role_required", "role_primary_key", "role_fk_entity",
     "role_fk_property", "role_domain", "role_description", "role_entity_description",
-    "confidences", "reasons",
 ]  # fmt: skip
-ROLE_MAP_SCHEMA_SHA256 = "32a704ca71e6f79cbc6b42eb011c636750c6cff10e2c713ff6b06ce972ed8c0b"
+ROLE_MAP_FIELDS = [name for role in ROLE_ANSWERS for name in (role, f"{role}_reason")]
+ROLE_MAP_SCHEMA_SHA256 = "21b60cc22f786cbe4bc18a60c9fe84de60e81de0c39c0dd3b75528eaa063a15a"
 PER_FILE_DUMP_KEYS = ["domains", "entity", "foreign_keys", "header", "relation"]
 
 

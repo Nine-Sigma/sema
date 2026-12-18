@@ -9,26 +9,37 @@ per subject first (``resolve_agreement_utils``).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+
+from pydantic import BaseModel
 
 from sema.binding.spec import ConceptSourceSpec
 from sema.intake.roles.eligibility import run_roles
 from sema.intake.roles.eligibility_spec_utils import RolesResult
+from sema.intake.roles.eligibility_text_utils import STAGE as ROLES_STAGE
 from sema.intake.roles.eligibility_utils import (
     EligibilitySource,
     Embedder,
     RoleEligibility,
     StatedChoice,
 )
-from sema.intake.calls.model_calls import ModelCalls
+from sema.intake.calls.model_calls import BudgetExceededError, ModelCalls, PromptBudgetError
 from sema.intake.resolve.output_models_utils import ABSTAIN, NONE, Choice
 from sema.intake.land.profile import ProfileTools
 from sema.intake.resolve.resolve_agreement_utils import AGREED, Agreement, Reading
-from sema.intake.resolve.resolve_roles_utils import RoleAsk, ranked_first, unasked_reason
+from sema.intake.resolve.resolve_roles_utils import (
+    RoleAsk,
+    column_asks,
+    ranked_first,
+    refreshed,
+    unasked_reason,
+)
 from sema.intake.structure.shapes.base import RelationProfile
 from sema.intake.structure.structure import StructureResult
 from sema.intake.verify.base import Ambiguity, Failure
+from sema.llm_client import LLMStageError
+from sema.log import logger
 
 MODEL: EligibilitySource = "model"
 LEXICON: EligibilitySource = "lexicon"
@@ -40,7 +51,8 @@ class RolesRun:
     """Choices accepted so far by subject, with each one's call key, reason, and findings;
     the reason every entry the model left open stays open, the answers ranked first on
     each it failed or the two asks disagreed on, each contested lexicon claim, the subjects
-    two asks agreed on, and each relation's disagreement count."""
+    two asks agreed on, each relation's disagreement count, and the subjects whose last
+    ask failed or was refused."""
 
     structure: StructureResult
     profiles: list[RelationProfile]
@@ -56,6 +68,7 @@ class RolesRun:
     contested: dict[str, str] = field(default_factory=dict)
     agreed: set[str] = field(default_factory=set)
     disagreements: dict[str, int] = field(default_factory=dict)
+    failed: set[str] = field(default_factory=set)
 
     def roles(
         self,
@@ -187,3 +200,37 @@ def recorded_entry(run: RolesRun, ambiguity: Ambiguity, asks: Sequence[RoleAsk])
         return ambiguity
     unasked = unasked_reason(ambiguity, asks, run.accepted)
     return ambiguity if unasked is None else ambiguity.model_copy(update={"reason": unasked})
+
+
+def answered(
+    calls: ModelCalls, ask: RoleAsk, prompt: str, key: str, *, tries: int
+) -> BaseModel | LLMStageError:
+    """The answer to ``prompt``, else the last error; a refusal is never asked again."""
+    for _ in range(tries):
+        try:
+            return calls.call(ROLES_STAGE, prompt, ask.output_model())
+        except (BudgetExceededError, PromptBudgetError) as error:
+            logger.warning(f"Roles call {key} for {ask.relation} refused: {error}")
+            return error
+        except LLMStageError as error:
+            logger.warning(f"Roles call {key} for {ask.relation} failed: {error}")
+            failed = error
+    return failed
+
+
+def ask_role_maps(
+    run: RolesRun,
+    by_name: Mapping[str, RelationProfile],
+    wanted: Callable[[str], bool],
+    settle: Callable[[RoleAsk, RolesResult], None],
+) -> list[RoleAsk]:
+    """Each role map of a relation ``wanted`` picks, asked through ``settle`` over what is
+    still open when its turn comes."""
+    asks = []
+    for ask in column_asks(run.roles(), by_name):
+        current = run.roles()
+        fresh = refreshed(ask, current) if wanted(ask.relation) else None
+        if fresh is not None:
+            settle(fresh, current)
+            asks.append(fresh)
+    return asks

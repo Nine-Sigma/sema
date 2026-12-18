@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sema.intake.calls.ledger import Ledger, RunLedger
 from sema.intake.calls.registry import Registry, RunRecord
+from sema.intake.resolve.output_models import reason_field
 from sema.llm_client import InvocationStats
 
 MODEL = "vendor-a/model-x"
@@ -150,6 +151,26 @@ def record_in(directory: Path, prompt: str, output: BaseModel, tokens: int = 150
     )
 
 
+def record_raw(
+    directory: Path, schema_name: str, output: dict[str, Any], prompt: str = PROMPT
+) -> str:
+    """Write a call record whose output no model validated, as an old recording may hold."""
+    return RunLedger(directory).record_call(MODEL, prompt, schema_name, output, 1500)
+
+
 def files_under(directory: Path) -> list[str]:
     return sorted(str(p.relative_to(directory)) for p in directory.rglob("*") if p.is_file())
 
+
+
+def reasoned(
+    model: type[BaseModel], chosen: dict[str, Any], confidence: float, reason: str
+) -> BaseModel:
+    """``model`` answered with ``chosen``: a batch lists one confidence and reason per
+    choice; a role map gives each role field its own reason and states no confidence."""
+    reasons = {reason_field(name) for name in model.model_fields}
+    picked = {name: value for name, value in chosen.items() if name not in reasons}
+    if "confidences" in model.model_fields:
+        count = len(picked)
+        return model(**picked, confidences=[confidence] * count, reasons=[reason] * count)
+    return model(**picked, **{reason_field(name): reason for name in picked})

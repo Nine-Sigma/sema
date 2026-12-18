@@ -2,7 +2,8 @@
 
 A SQLite header means a semantic-sql file, a DuckDB header a database file, a directory
 holding every required Athena file an Athena bundle, a ``.sql`` file a DDL dictionary,
-and any file the tabular loader reads a tabular source. A warehouse is never a path, so
+a ``.json`` file, or a directory of them with no tabular file, JSON documents, and any
+file the tabular loader reads a tabular source. A warehouse is never a path, so
 it is not detected here.
 """
 
@@ -16,6 +17,7 @@ from sema.intake.land.landing import LandResult, Medium
 from sema.intake.land.loaders.athena import REQUIRED_VOCAB_FILES, land_athena_bundle
 from sema.intake.land.loaders.database import land_database
 from sema.intake.land.loaders.dictionary import land_ddl
+from sema.intake.land.loaders.json_document import json_files, land_json
 from sema.intake.land.loaders.semsql import land_semsql
 from sema.intake.land.loaders.tabular import land_tabular, supported_files
 
@@ -32,6 +34,7 @@ LOADERS: dict[Medium, Loader] = {
     "athena": land_athena_bundle,
     "database": land_database,
     "dictionary": land_ddl,
+    "json": land_json,
     "tabular": land_tabular,
 }
 
@@ -53,6 +56,8 @@ def detect_medium(source: Path) -> Medium | None:
         return "dictionary"
     if source.is_dir() and all((source / name).is_file() for name in REQUIRED_VOCAB_FILES):
         return "athena"
+    if json_files(source) and not supported_files(source):
+        return "json"
     return "tabular" if supported_files(source) else None
 
 

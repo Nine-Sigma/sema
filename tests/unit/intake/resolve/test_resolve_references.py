@@ -2,9 +2,13 @@
 
 A dictionary property whose text names two code lists leaves its ``domain`` entry open
 with both lists and ``none`` as members. After the column roles, each relation with open
-reference entries is one call whose output model is ``ReferenceChoice_v1``: one enum field
-per open entry over that entry's own members, with positional confidences and reasons. A
-reference choice is never inherited through signature memory.
+reference entries is one call whose output model is ``ReferenceChoice_v2``: one enum field
+per open entry over that entry's own members, each followed by its own ``<field>_reason``
+field, at most 32 entries a call. The model states no confidence, so a choice takes the
+model source's ordinal value. A reference choice is never inherited through signature
+memory. Resolve asks in Roles' order: the entity models' role maps, then the reference
+asks, then every other role map, so a code list a reference settles is never asked as a
+concept list first and no section a reference reopens is left unasked.
 """
 
 from __future__ import annotations
@@ -18,8 +22,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from sema.intake.calls.ledger_utils import prompt_hash
-from sema.intake.resolve.output_models import REFERENCE_CHOICE
+from sema.intake.resolve.output_models import REFERENCE_CHOICE, reason_field, references_model
 from sema.intake.resolve.output_models_utils import ABSTAIN
+from sema.intake.roles.eligibility_utils import SOURCE_CONFIDENCE
 from tests.unit.intake.model_calls_env import MODEL, WiredRun, wired_run
 from tests.unit.intake.resolve_roles_env import (
     CONFIDENCE,
@@ -36,12 +41,19 @@ from tests.unit.intake.resolve_roles_env import (
     prompts,
     reference_fields,
     relation,
+    run_roles,
 )
 from tests.unit.intake.structure_env import fresh_tools
 
 pytestmark = pytest.mark.unit
 
 PROMPT_VERSION = "# prompt: roles v2"
+REASON_RULE = (
+    "- Each `<field>_reason` field is not a role and names no column: fill it with the reason"
+    " for\n  that field's answer.\n"
+)
+MODEL_ORDINAL = SOURCE_CONFIDENCE["model"]
+BATCH_LIMIT = 32
 DOMAIN = "domain"
 SUBJECT = f"{relation(DICTIONARY)}.{DOMAIN}.{SLANT}"
 
@@ -106,16 +118,68 @@ def test_open_domain_entry_is_settled_by_one_reference_call(
     (field,) = reference_fields(model)
     assert set(enum_of(model, field)) == {"ribs", "fens", "none"}
     assert ABSTAIN in model.model_json_schema()["properties"][field]["enum"]
+    assert set(model.model_fields) == {field, reason_field(field)}
+    assert model.__name__ == "ReferenceChoice_v2"
     assert prompt.splitlines()[0] == PROMPT_VERSION
+    assert REASON_RULE in prompt and "confidences" not in prompt
     assert lines_with(prompt, SLANT, DOMAIN)
     assert lines_with(prompt, "Coded by the ribs list or by the fens list")
     chosen = _entry(result)
-    assert (chosen.choice, chosen.source, chosen.confidence) == ("fens", "model", CONFIDENCE)
+    assert (chosen.choice, chosen.source, chosen.confidence) == ("fens", "model", MODEL_ORDINAL)
     assert chosen.reason == REASON
     assert chosen.call_key == prompt_hash(MODEL, prompt, REFERENCE_CHOICE)
     assert f"{chosen.call_key}.json" in wired.call_files()
     settled = _domain(result)
-    assert (settled.choice, settled.source, settled.confidence) == ("fens", "model", CONFIDENCE)
+    assert (settled.choice, settled.source, settled.confidence) == (
+        "fens", "model", MODEL_ORDINAL,
+    )
+
+
+def _unsectioned(binding: Any) -> Any:
+    return binding.model_copy(update={"section": None})
+
+
+@pytest.fixture
+def unsectioned(tmp_path: Path) -> Iterator[Synthetic]:
+    """``ribs`` and ``fens`` as concept lists with no section and distinct signatures."""
+    rows = [(f"F{i:02d}", f"Fen {i}", f"Fen note {i}") for i in range(1, 21)]
+    fens = (("code", "label", "note"), rows)
+    built = Synthetic(
+        {**REFERENCE_TABLES, "fens": fens}, tmp_path, dictionaries=frozenset({DICTIONARY})
+    )
+    bound = tuple(
+        entry if entry.binding.template != "concept_list"
+        else entry.model_copy(update={"binding": _unsectioned(entry.binding)})
+        for entry in built.structure.bound
+    )
+    built.structure = built.structure.model_copy(update={"bound": bound})
+    built.roles = run_roles(built.source, built.structure, tmp_path / "ledger" / "unsectioned")
+    yield built
+    built.close()
+
+
+def test_references_are_asked_before_the_code_lists_they_name(
+    unsectioned: Synthetic, tmp_path: Path
+) -> None:
+    client = answering(distinct(), reference=lambda members: "fens")
+
+    result, _ = _resolved(unsectioned, client, tmp_path)
+
+    names = [model.__name__ for model in output_models(client)]
+    assert names.index(REFERENCE_CHOICE) == 0, names
+    silent = [
+        entry.subject for entry in result.ambiguities
+        if entry.choice is None and entry.source is None and not entry.reason
+    ]
+    assert silent == []
+
+
+def test_a_reference_call_holds_at_most_32_entries() -> None:
+    entries = [[f"t_{index}", "u"] for index in range(BATCH_LIMIT)]
+
+    assert len(references_model(entries).model_fields) == 2 * BATCH_LIMIT
+    with pytest.raises(ValueError, match="batch limit"):
+        references_model([*entries, ["t_extra", "u"]])
 
 
 def test_abstained_reference_stays_open_with_the_reason(

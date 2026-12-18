@@ -26,7 +26,7 @@ from sema.intake.verify.roles import UNVERIFIABLE
 from tests.unit.intake.graph_env import (
     MAX_CALLS, ROLE_MAP, STRUCTURE_BATCH, GraphRun, choose_flat_lists, graph, routed_client,
 )
-from tests.unit.intake.model_calls_env import intake_config
+from tests.unit.intake.model_calls_env import intake_config, reasoned
 from tests.unit.intake.review_reader_env import RUN_ID, seeded_root, write_run
 from tests.unit.intake.role_map_env import (
     SQL, STATUSED, chosen, code_list, mapped, scenario, subject_entry, table,
@@ -44,7 +44,8 @@ GLIM_COLUMNS = {
 }
 FLIM = "flim_items"
 FLIM_ROWS = 20
-AGREED_ROLES = {"code": "item_code", "display": "item_label", "section": "code_lists"}
+# `quill` carries no lexicon token, so the required display is the model's to answer.
+AGREED_ROLES = {"code": "item_code", "display": "quill", "section": "code_lists"}
 
 
 def _status_entries(result: Any) -> list[Any]:
@@ -97,7 +98,7 @@ def _flim_source(root: Path) -> Path:
         f"T{i:02d},Term entry {i},Vell says a long sentence about item number {i}"
         for i in range(1, FLIM_ROWS + 1)
     ]
-    text = "\n".join(["item_code,item_label,vell", *rows]) + "\n"
+    text = "\n".join(["item_code,quill,vell", *rows]) + "\n"
     (directory / f"{FLIM}.csv").write_text(text)
     return directory
 
@@ -111,8 +112,7 @@ def _role_answer(extra: dict[str, str]) -> Any:
             for name in model.model_fields
             if name.startswith(ROLE_PREFIX)
         }
-        count = len(fields)
-        return model(**fields, confidences=[0.8] * count, reasons=["facts fit"] * count)
+        return reasoned(model, fields, 0.8, "facts fit")
 
     return _answer
 
@@ -120,7 +120,7 @@ def _role_answer(extra: dict[str, str]) -> Any:
 def test_review_records_and_prints_the_disagreement_count(tmp_path: Path) -> None:
     client = routed_client({
         STRUCTURE_BATCH: [choose_flat_lists],
-        ROLE_MAP: [_role_answer({"display_fallback": "vell"}), _role_answer({})],
+        ROLE_MAP: [_role_answer({"display": "vell"}), _role_answer({})],
     })
     descriptor = tmp_path / "flim.run.yaml"
     descriptor.write_text("id: flim\nidentity_system: flim\nrelease: '2026-10-23'\n")

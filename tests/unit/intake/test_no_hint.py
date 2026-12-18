@@ -30,7 +30,6 @@ from sema.intake.run.scorecard import render
 from sema.log import logger
 from tests.support.athena_bundle import export_schema
 from tests.unit.intake.no_hint_env import (
-    A1_OPEN_ENTRY,
     DECISIONS_FILE,
     HELD_OUT_UNASSEMBLED,
     HELDOUT3_UNASSEMBLED,
@@ -44,6 +43,7 @@ from tests.unit.intake.no_hint_env import (
     csv_blocks,
     decide,
     imported,
+    A10_PROPERTY_SPLIT,
     KEYS_MOVED,
     keyed_marks,
     keyed_param,
@@ -91,9 +91,13 @@ MANIFEST_DIFF_LINES = 200
 UNREVIEWED_REASON = "unreviewed: the oracle is not reviewed_correct, so no floor row"
 DECIDED_MISSES = {"heldout": HELD_OUT_UNASSEMBLED, "heldout3": HELDOUT3_UNASSEMBLED}
 UNDECIDED_MISSES = {"heldout5": HELDOUT5_OPEN}
-SCORECARD_MISSES = {A1: A1_OPEN_ENTRY, "heldout3": HELDOUT3_UNASSEMBLED}
+STALE_DECISIONS = {
+    "heldout": "the October heldout decisions file is refused by the S1 re-record"
+    " (2026-12-17; undecided run open 5 structure, 7 roles); parked until Dean re-decides"
+}
+SCORECARD_MISSES = {"heldout3": HELDOUT3_UNASSEMBLED, **A10_PROPERTY_SPLIT}
 A1_MOVED = pytest.mark.xfail(A1 in KEYS_MOVED, strict=True, reason=KEYS_MOVED.get(A1, ""))
-A1_UNDECIDED = pytest.mark.xfail(strict=True, raises=AssertionError, reason=A1_OPEN_ENTRY)
+# A moved a1 key fails the replay first, so A1_MOVED alone marks the leg then.
 GATE_MISSES = {
     "heldout": "College Scorecard misses its gate at Review: bound_fraction 0.625 < 0.75"
     " and open_choices 6 > 2 (Dean, 2026-10-22: recorded, carried to S4)",
@@ -168,7 +172,9 @@ def _assert_imports_equal(
     )
 
 
-@pytest.mark.parametrize("name", [keyed_param(name, KEYS_MOVED) for name in NO_HINT_SOURCES])
+@pytest.mark.parametrize(
+    "name", [keyed_param(name, KEYS_MOVED, A10_PROPERTY_SPLIT) for name in NO_HINT_SOURCES]
+)
 def test_known_source_reaches_review_with_a_spec_and_no_provider_call(
     runs: Runs, name: str
 ) -> None:
@@ -183,7 +189,7 @@ def test_known_source_reaches_review_with_a_spec_and_no_provider_call(
 
 
 def _import_leg(name: str, cap_id: str) -> Any:
-    marks = keyed_marks(name, KEYS_MOVED, None)
+    marks = keyed_marks(name, KEYS_MOVED, A10_PROPERTY_SPLIT.get(name))
     return pytest.param(name, CAP_VALUES[cap_id], id=f"{name}-{cap_id}", marks=marks)
 
 
@@ -238,7 +244,6 @@ def test_a1_reaches_review_with_no_hint_and_no_provider_call(runs: Runs) -> None
 
 
 @A1_MOVED
-@A1_UNDECIDED
 def test_a1_decisions_settle_every_entry_with_zero_further_calls(runs: Runs) -> None:
     outcome = runs.decided(A1, A1_DECISIONS)
     metrics = metrics_of(outcome)
@@ -263,7 +268,6 @@ def _a1_pair(spec: ConceptSourceSpec) -> tuple[ConceptSourceSpec, ConceptSourceS
 
 
 @A1_MOVED
-@A1_UNDECIDED
 @CAPS
 def test_a1_import_equals_the_written_spec_on_concepts_and_value_sets(
     runs: Runs, cap: int | None, tmp_path: Path
@@ -367,7 +371,9 @@ def test_undecided_held_out_source_has_no_open_entry_and_no_decisions_file(
     assert (metrics.open_structure, metrics.open_roles) == (0, 0)
 
 
-@pytest.mark.parametrize("name", [keyed_param(name, KEYS_MOVED) for name in REPLAYED])
+@pytest.mark.parametrize(
+    "name", [keyed_param(name, KEYS_MOVED, STALE_DECISIONS) for name in REPLAYED]
+)
 def test_a_review_with_a_binding_and_no_open_entry_presents_a_spec(runs: Runs, name: str) -> None:
     outcome = _settled_outcome(runs, name)
     metrics = metrics_of(outcome)

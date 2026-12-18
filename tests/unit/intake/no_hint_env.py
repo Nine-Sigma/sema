@@ -293,13 +293,13 @@ HELDOUT5_OPEN = (
     "the undecided heldout5 run (2 relations, 2 bound, 0 ignored) leaves 2 role entries open"
     " and assembles no spec (task 4.3, 2026-11-15); its hand-off awaits Dean (task 1.7)"
 )
-A1_OPEN_ENTRY = (
-    "the v1-era A1 decisions file leaves one entry open,"
-    " standard_library.standard_library_data_element.value_sets.code, whose two asks disagree"
-    " (permissible_value_prt_id 0.86, permissible_value_concept_code 0.84; task 4.3,"
-    " 2026-11-15); no spec assembles until the decisions file gets Dean's Review decision"
-)
-
+# Parked by Dean on 2026-12-17 at S1 close; S1 makes no further change to src/sema/intake/.
+A10_PROPERTY_SPLIT = {
+    "a10": "B4b: the two role-map orders split the dictionary's required property role 2/2"
+    " (one valid column, one invalid), no tie ask settles it and its 14 kin dictionaries"
+    " inherit it, so 36 roles stay open and no spec assembles (S1 re-record, 2026-12-17);"
+    " queued for the Intake v2 structural fix (suffix and dtype matching, Judge tie-break)"
+}
 
 def keyed_param(
     name: str, moved: Mapping[str, str], reasons: Mapping[str, str] | None = None, **xfail: Any
@@ -333,7 +333,7 @@ def assert_zero_provider_calls(run: Replayed) -> None:
     assert reason != BUDGET_REASON
 
 
-# Task 4.4 stop-rule leftover (A10 is never xfail, rule 4): the model settled the reference
+# Task 4.4 stop-rule leftover (A10 parked since S1: A10_PROPERTY_SPLIT): the model settled the reference
 # entry for the declared domain `PROPERTY TYPE` -> `Property_Types_Codes` as `none` (2/2 at
 # 0.99, reading the ask's `settled_by: none` hint as the answer), and the relation's own
 # `domain` role was never asked (it inherits the Country Codes signature's map). The written

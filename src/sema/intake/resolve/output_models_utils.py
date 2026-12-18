@@ -52,15 +52,25 @@ def checked_key_count(name: str, keys: int) -> None:
         raise ValueError(f"{name} has {keys} keys, over the {MAX_SCHEMA_KEYS}-key cap")
 
 
-def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice] | None:
-    """Each field's choice with its confidence and reason, or None for a failed answer.
+def reasoning_lists() -> tuple[str, str]:
+    return ("confidences", "reasons")
 
-    A strict schema cannot tie the list lengths to the field count, so a length
-    mismatch is read as a failed choice rather than paired by position.
-    """
+
+def lists_match_fields(answer: BaseModel) -> BaseModel:
+    """A strict schema cannot tie the list lengths to the field count, so an answer whose
+    lists differ is refused here; the call path reads that as a parse failure."""
+    lists = reasoning_lists()
+    expected = len(type(answer).model_fields) - len(lists)
+    for name in lists:
+        found = len(getattr(answer, name))
+        if found != expected:
+            raise ValueError(f"{name} lists {found} items for {expected} fields")
+    return answer
+
+
+def read_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
+    """Each field's choice with its confidence and reason, paired by position."""
+    choices = [str(getattr(answer, field)) for field in fields]
     confidences: list[float] = getattr(answer, "confidences")
     reasons: list[str] = getattr(answer, "reasons")
-    if len(confidences) != len(fields) or len(reasons) != len(fields):
-        return None
-    choices = [str(getattr(answer, field)) for field in fields]
     return list(zip(choices, confidences, reasons, strict=True))

@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 from pydantic import BaseModel
 
 from sema.ingest.duckdb_staging import Staging
-from sema.intake.resolve.output_models import ROLE_MAP_PREFIX
+from sema.intake.resolve.output_models import REFERENCE_CHOICE, ROLE_MAP_PREFIX
 from sema.intake.calls.registry import Registry, RunRecord
 from sema.models.stages import StageBBatchResult, StageBColumnResult, StageCBatchResult
 from tests.unit.intake.enrichment_env import (
@@ -32,7 +32,7 @@ from tests.unit.intake.enrichment_env import (
     synonym_for,
 )
 from tests.unit.intake.layout_proposal_env import CODEBOOK_CSV, abstain, answer, write_codebook
-from tests.unit.intake.model_calls_env import intake_config, stats
+from tests.unit.intake.model_calls_env import intake_config, reasoned, stats
 from tests.unit.intake.structure_env import A2_WORKBOOK, ACRIS, copy_code_tables
 
 A2_DESCRIPTOR = A2_WORKBOOK.parent / "codes_a2.run.yaml"
@@ -46,7 +46,6 @@ VALUE_ASK, REVIEW = "value_ask", "review"
 
 STRUCTURE_BATCH = "StructureBatch_v1"
 ROLE_MAP = ROLE_MAP_PREFIX
-REFERENCE_CHOICE = "ReferenceChoice_v1"
 LAYOUT_PROPOSAL = "LayoutProposal_v1"
 CHOICE_PREFIXES = ("entry_", "role_", "reference_")
 REASONING = ("confidences", "reasons")
@@ -83,8 +82,7 @@ def enum(model: type[BaseModel], field: str) -> tuple[str, ...]:
 def batch_answer(model: type[BaseModel], pick: Callable[[tuple[str, ...]], str]) -> BaseModel:
     fields = [name for name in model.model_fields if name.startswith(CHOICE_PREFIXES)]
     values: dict[str, Any] = {name: pick(enum(model, name)) for name in fields}
-    values |= {"confidences": [0.6] * len(fields), "reasons": ["read from names"] * len(fields)}
-    return model(**values)
+    return reasoned(model, values, 0.6, "read from names")
 
 
 def abstain_all(model: type[BaseModel]) -> BaseModel:

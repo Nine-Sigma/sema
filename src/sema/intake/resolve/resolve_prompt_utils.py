@@ -210,6 +210,7 @@ def render_roles_prompt(
 ) -> str:
     sections = {
         "relation": relation,
+        "reasoning": _reasoning_rule(),
         "in_force": claims,
         "failures": history(failed),
         "relations": evidence,
@@ -218,6 +219,14 @@ def render_roles_prompt(
         "fields": fields,
     }
     return render_template(ROLES_PROMPT, sections)
+
+
+def _reasoning_rule() -> str:
+    """A role map and a reference ask give each field its own reason."""
+    return (
+        "- Each `<field>_reason` field is not a role and names no column: fill it with the"
+        " reason for\n  that field's answer."
+    )
 
 
 def fitted(

@@ -133,3 +133,16 @@ def test_live_entry_modules_import_without_dotenv(entry: str) -> None:
         [sys.executable, "-c", probe], env=env, cwd=root, capture_output=True, timeout=120
     )
     assert done.returncode == 0, f"{entry} loads python-dotenv on import"
+
+
+def test_a_refusal_names_the_setting_and_no_profile_or_host(profile: Profile) -> None:
+    pinned = profile.routing
+    for name, value in (
+        ("DATABRICKS_HOST", "https://personal.example.test"),
+        ("DATABRICKS_CONFIG_PROFILE", "personal-profile"),
+    ):
+        with pytest.raises(RoutingError, match=name) as refused:
+            routing.require_clean_process({name: value}, (), pinned)
+        text = str(refused.value)
+        for named in (value, "personal", pinned.host, pinned.databricks_profile):
+            assert named not in text, (name, text)

@@ -58,6 +58,7 @@ SOURCE_CONFIDENCE: dict[str, float] = {
     "human": 1.0,
     "memory": 0.95,
     "lexicon": 0.9,
+    "model": 0.8,
 }
 ROLE_READINGS: dict[str, frozenset[str]] = {
     "text": frozenset({CONSTANT, DISPLAY_NULL_RATE}),

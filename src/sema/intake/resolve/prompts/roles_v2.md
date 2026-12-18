@@ -15,8 +15,7 @@ after you give it.
   decision, or memory stands; answer it as stated.
 - Each `reference_<n>` field asks one entry under Fields: answer it with exactly one member
   listed there, or `abstain` when the evidence does not separate the members.
-- Fill `confidences` and `reasons` with one item per field, in field order. A list of any
-  other length fails the whole answer.
+$reasoning
 - A reason is one short sentence naming the evidence that decided the answer.
 - Use only the evidence given here: names, types, comments, aggregates, lexicon and
   embedding facts, findings, and the text of relations that describe the schema. Data

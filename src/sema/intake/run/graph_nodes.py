@@ -57,6 +57,7 @@ from sema.intake.run.graph_utils import (
     value_payload,
     verdict_update,
 )
+from sema.intake.calls.embedding_meter import embedding_use
 from sema.intake.run.metrics import RunMetrics, run_metrics
 from sema.intake.roles.eligibility_utils import Embedder
 from sema.intake.calls.model_calls import BUDGET_REASON, IntakeClient
@@ -362,6 +363,7 @@ class Nodes:
             proposals_made=len(proposal.attempts) if proposal else 0,
             proposals_bound=len(model_bound(proposal)) if proposal else 0,
             value_asks=state.get("value_asks", 0),
+            embeddings=embedding_use(stages.ledger, self.session.config.prices),
         )
         _write(stages, update, METRICS_ARTIFACT, metrics)
         return metrics

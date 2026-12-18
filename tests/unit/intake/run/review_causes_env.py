@@ -51,7 +51,7 @@ from tests.unit.intake.graph_env import (
     routed_client,
     settings,
 )
-from tests.unit.intake.model_calls_env import stats
+from tests.unit.intake.model_calls_env import reasoned, stats
 from tests.unit.intake.warehouse_env import CATALOG, SCHEMA, FakeConnector
 
 STRUCTURE, ROLES, IGNORE, NONE = "structure", "roles", "ignore", "none"
@@ -142,8 +142,7 @@ def _optional_none(model: type[BaseModel], prompt: str) -> BaseModel:
     values: dict[str, Any] = {
         name: ABSTAIN if name.removeprefix(ROLE_PREFIX) in claimed else NONE for name in fields
     }
-    values |= {"confidences": [0.6] * len(fields), "reasons": ["read from names"] * len(fields)}
-    return model(**values)
+    return reasoned(model, values, 0.6, "read from names")
 
 
 def _structure_unused(model: type[BaseModel]) -> BaseModel:

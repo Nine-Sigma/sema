@@ -26,6 +26,7 @@ from sema.intake.calls.ledger import Ledger
 from sema.intake.resolve.output_models import ROLE_PREFIX
 from sema.intake.resolve.output_models_utils import NONE
 from sema.intake.verify.base import Ambiguity
+from tests.unit.intake.model_calls_env import reasoned
 from tests.unit.intake.decisions_env import ROLES, presented, write_decisions
 from tests.unit.intake.graph_env import (
     ROLE_MAP,
@@ -72,8 +73,7 @@ def _contesting_map(model: type[BaseModel]) -> BaseModel:
         for name in model.model_fields
         if name.startswith(ROLE_PREFIX)
     }
-    count = len(fields)
-    return model(**fields, confidences=[CONFIDENCE] * count, reasons=[REASON] * count)
+    return reasoned(model, fields, CONFIDENCE, REASON)
 
 
 @dataclass

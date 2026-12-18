@@ -16,7 +16,8 @@ on the entry. A lexicon claim the model contests opens with both answers (decisi
 Choices re-enter Roles as stated choices, so a relation sharing a signature inherits them
 with ``source: memory``. One retry serves every stage. With agreement on, each role ask
 is made twice, the second over the columns in the relation's seeded order; the two
-answers merge per role before the verifier runs (decisions 4 and 16).
+answers merge per role before the verifier runs (decisions 4 and 16). A failed call of
+the pair is re-asked once; if a role map's fails again, the other answer settles alone (S1 B3).
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from dataclasses import dataclass, replace
 from sema.binding.spec import ConceptSourceSpec
 from sema.binding.spec_sections import Provider
 from sema.intake.roles.eligibility_spec_utils import RolesResult
-from sema.intake.roles.eligibility_text_utils import STAGE as ROLES_STAGE
 from sema.intake.roles.eligibility_utils import Embedder, RoleEligibility, StatedChoice
 from sema.intake.land.landing import LandResult
 from sema.intake.calls.model_calls import ModelCalls
@@ -42,14 +42,16 @@ from sema.intake.resolve.resolve_agreement_utils import Reading, agree
 from sema.intake.resolve.resolve_answer_utils import (
     RoleAttempt,
     RolesRun,
+    answered,
+    ask_role_maps,
     read_answer,
     recorded_entry,
 )
 from sema.intake.resolve.resolve_prompt_utils import RoleEvidence
+from sema.intake.resolve.resolve_ties import settle_ties, with_ties
 from sema.intake.resolve.resolve_roles_utils import (
     RoleAsk,
     chosen_notes,
-    column_asks,
     fitted_roles_prompt,
     map_entries,
     map_roles,
@@ -68,6 +70,7 @@ from sema.intake.resolve.resolve_utils import (
     retried,
     settle_choices,
 )
+from sema.intake.structure.shapes import entity_model
 from sema.intake.structure.shapes.base import RelationProfile, profile_relations
 from sema.intake.structure.shapes.precedence import STAGE
 from sema.intake.structure.structure import BoundEntry, StructureResult
@@ -179,10 +182,7 @@ def _ask(
     except LLMStageError as error:
         logger.warning(f"Structure batch call {key} failed: {error}")
         return _Attempt(None, (), CALL_FAILED, str(error))
-    choices = entry_choices(answer, len(batch))
-    if choices is None:
-        return _Attempt(None, (), MISALIGNED)
-    settlement = settle_choices(batch, choices, key)
+    settlement = settle_choices(batch, entry_choices(answer, len(batch)), key)
     return _Attempt(settlement, _failures(run, settlement))
 
 
@@ -239,12 +239,21 @@ def resolve_roles(
     profiles = profile_relations(land, tools, provider)
     run = RolesRun(structure, profiles, tools, calls, hint, embedder)
     by_name = {profile.ref.name: profile for profile in profiles}
-    asks = column_asks(roles, by_name)
-    for ask in asks:
-        _settle_roles(run, ask, max_retries)
+    models = {
+        name for entry in structure.bound if entry.binding.template == entity_model.ID
+        for name in entry.binding.relations
+    }
+
+    def settle(ask: RoleAsk, current: RolesResult) -> None:
+        _settle_roles(run, ask, max_retries, current)
+
+    # Roles' order: the entity models, their references, then every other relation.
+    asks = ask_role_maps(run, by_name, lambda name: name in models, settle)
     references = reference_asks(run.roles())
     for ask in references:
         _settle_roles(run, ask, max_retries)
+    asks += ask_role_maps(run, by_name, lambda name: name not in models, settle)
+    tied = settle_ties(run, lambda ask: _settle_roles(run, ask, max_retries), _verified)
     result = run.roles()
     logger.info(
         "resolve roles: {} role-map calls and {} reference calls, {} choices settled, {} left"
@@ -252,7 +261,7 @@ def resolve_roles(
         len(asks), len(references), len(run.recorded), len(run.left), len(run.contested),
     )
     asked = (*asks, *references)
-    entries = [recorded_entry(run, a, asked) for a in result.ambiguities]
+    entries = with_ties([recorded_entry(run, a, asked) for a in result.ambiguities], tied)
     marked = marked_unverifiable(entries, result.eligibilities, result.unverifiable)
     return replace(
         result, ambiguities=tuple(marked), disagreements=run.disagreements,
@@ -260,8 +269,10 @@ def resolve_roles(
     )
 
 
-def _settle_roles(run: RolesRun, ask: RoleAsk, max_retries: int) -> None:
-    current = run.roles()
+def _settle_roles(
+    run: RolesRun, ask: RoleAsk, max_retries: int, current: RolesResult | None = None
+) -> None:
+    current = run.roles() if current is None else current
     names = spanned(current, ask.relation)
     relations = [p for p in run.profiles if p.ref.name in names]
     entries = map_entries(current, ask.relation)
@@ -291,24 +302,28 @@ def _settle_roles(run: RolesRun, ask: RoleAsk, max_retries: int) -> None:
 def _ask_roles(
     run: RolesRun, ask: RoleAsk, entries: Mapping[str, RoleEligibility], prompts: Sequence[str]
 ) -> RoleAttempt:
-    """One answer per prompt, merged; the entry records the first ask's call key."""
+    """One answer per prompt, merged; the entry records the first ask's call key.
+
+    Under agreement a call that fails is re-asked once with the same prompt. A call that
+    still fails, or is refused, ends the ask with every entry open: one order's answer
+    claims no agreement, so it settles nothing."""
     output_model = ask.output_model()
-    key = run.calls.call_key(prompts[0], output_model)
+    keys = [run.calls.call_key(prompt, output_model) for prompt in prompts]
+    tries = 2 if len(prompts) > 1 else 1
     readings: list[Reading] = []
-    for prompt in prompts:
-        try:
-            answer = run.calls.call(ROLES_STAGE, prompt, output_model)
-        except LLMStageError as error:
-            logger.warning(f"Roles call {key} for {ask.relation} failed: {error}")
-            return RoleAttempt({}, {}, key, problem=CALL_FAILED, error=str(error))
-        choices = ask.choices(answer)
-        if choices is None:
-            return RoleAttempt({}, {}, key, problem=MISALIGNED)
-        readings.append(read_answer(ask, entries, choices))
+    for at, prompt in enumerate(prompts):
+        answer = answered(run.calls, ask, prompt, keys[at], tries=tries)
+        if isinstance(answer, LLMStageError):
+            return RoleAttempt({}, {}, keys[0], problem=CALL_FAILED, error=str(answer))
+        readings.append(read_answer(ask, entries, ask.choices(answer)))
+    return _merged(run, ask, readings, keys[0])
+
+
+def _merged(run: RolesRun, ask: RoleAsk, readings: Sequence[Reading], key: str) -> RoleAttempt:
     members = {entry.subject: entry.ambiguity.members for entry in ask.entries}
     agreement = agree(readings, members)
-    found = agreement.reading
-    failures, findings = _verified(run, ask, found.stated, found.contested)
+    merged = agreement.reading
+    failures, findings = _verified(run, ask, merged.stated, merged.contested)
     return RoleAttempt.merged(agreement, key, failures, findings)
 
 
@@ -360,6 +375,7 @@ def _leave_roles_open(run: RolesRun, ask: RoleAsk, attempt: RoleAttempt) -> None
     if attempt.problem is not None:
         reason = entry_reason(attempt.problem, attempt.error)
         run.left.update({entry.subject: reason for entry in ask.entries})
+        run.failed.update(entry.subject for entry in ask.entries)
         return
     stated, failures = dict(attempt.stated), attempt.failures
     while failures:
@@ -368,8 +384,8 @@ def _leave_roles_open(run: RolesRun, ask: RoleAsk, attempt: RoleAttempt) -> None
             if not failing:
                 continue
             run.left[subject] = "; ".join(dict.fromkeys(map(describe_failure, failing)))
-            if any(f.check != COLUMN_EXISTS for f in failing):
-                run.ranked[subject] = (choice.choice,)
+            named = any(f.check != COLUMN_EXISTS for f in failing)
+            run.ranked[subject] = (choice.choice,) if named else ()
             del stated[subject]
         failures, _ = _verified(run, ask, stated, attempt.contested)
     logger.info(
