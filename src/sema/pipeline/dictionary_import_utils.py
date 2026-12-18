@@ -10,9 +10,12 @@ from typing import Any
 import yaml
 
 from sema.binding.importer import import_concept_source
+from sema.binding.models import AuthoredValueMapping
 from sema.binding.spec import ConceptSourceSpec, load_concept_source_spec
 from sema.engine.coded_column_utils import StatedDomain
 from sema.engine.declared_join_utils import DeclaredJoin, DictionaryEntity, InlineList
+from sema.graph.cross_layer_bridge import write_value_bridge
+from sema.graph.loader import GraphLoader
 from sema.ingest.duckdb_staging import Staging
 from sema.intake.land.relations import RelationProvider
 
@@ -21,7 +24,9 @@ from sema.intake.land.relations import RelationProvider
 class Dictionary:
     """What intake's concept spec states: its domains, each code list's codes and labels, its
     code and display role columns, each foreign key's reference columns, and the import's
-    entities, declared joins and inline value lists."""
+    entities, declared joins and inline value lists. `hierarchy` holds (vocabulary, parent,
+    child) and `concept_maps` holds (source vocabulary, source code, concept vocabulary,
+    concept code)."""
 
     spec_id: str
     domains: tuple[StatedDomain, ...]
@@ -31,6 +36,8 @@ class Dictionary:
     entities: tuple[DictionaryEntity, ...] = ()
     declared_joins: tuple[DeclaredJoin, ...] = ()
     inline_lists: tuple[InlineList, ...] = ()
+    hierarchy: tuple[tuple[str, str, str], ...] = ()
+    concept_maps: tuple[tuple[str, str, str, str], ...] = ()
 
 
 def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictionary | None:
@@ -41,7 +48,8 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
     spec = _load_spec(Path(spec_path))
     with Staging(staging_path, schemas=()) as staging:
         provider = RelationProvider(warehouse=None, staging=staging)
-        manifest = import_concept_source(spec, provider, dataset_map={}).manifest
+        imported = import_concept_source(spec, provider, dataset_map={})
+    manifest = imported.manifest
     code_lists: dict[str, dict[str, str | None]] = {}
     for term in manifest["terms"]:
         code_lists.setdefault(term["vocabulary"], {})[str(term["code"])] = term.get("display")
@@ -65,7 +73,56 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
         code_lists[name] = dict(item.codes)
         domains.append(StatedDomain(item.entity, item.property, name))
     return Dictionary(spec.id, tuple(domains), code_lists, roles, reference_keys,
-                      entities, joins, inline_lists)
+                      entities, joins, inline_lists, _parent_pairs(manifest["relationships"]),
+                      _concept_maps(spec, manifest["entities"], imported.authored.value_mappings))
+
+
+def write_dictionary_relations(
+    loader: GraphLoader, dictionary: Dictionary | None, source_schema: str,
+) -> None:
+    """The spec's hierarchy as `PARENT_OF` and its source-to-standard map as `MAPS_TO_CONCEPT`."""
+    if dictionary is None:
+        return
+    for vocabulary, parent, child in dictionary.hierarchy:
+        loader.add_term_hierarchy(parent_code=parent, child_code=child,
+                                  source_schema=source_schema, vocabulary_name=vocabulary)
+    for source_vocabulary, source_code, concept_vocabulary, concept_code in dictionary.concept_maps:
+        write_value_bridge(loader, source_vocabulary=source_vocabulary, source_code=source_code,
+                           concept_vocabulary=concept_vocabulary, concept_code=concept_code,
+                           source_schema=source_schema)
+
+
+def _parent_pairs(relationships: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:
+    """Each hierarchical row, `from` the child `to` the parent, in its own system."""
+    return tuple(
+        (row["to"]["system"], str(row["to"]["id"]), str(row["from"]["id"]))
+        for row in relationships
+        if row.get("hierarchical") is True and row["from"]["system"] == row["to"]["system"]
+    )
+
+
+def _concept_maps(
+    spec: ConceptSourceSpec, manifest_entities: list[dict[str, Any]],
+    value_mappings: list[AuthoredValueMapping],
+) -> tuple[tuple[str, str, str, str], ...]:
+    """Each approved value mapping: its source value under the vocabulary its concept binds,
+    the key the coded-column step writes that code list's members under, to each mapped code
+    in the spec's own system, the hierarchy's namespace. Another map relation adds its pairs
+    here."""
+    bound = {
+        prop["concept_ref"]["id"]: prop["vocabulary_binding"]["vocabulary"]
+        for entity in manifest_entities for prop in entity.get("properties") or []
+        if prop.get("concept_ref") and prop.get("vocabulary_binding")
+    }
+    prefix = f"{spec.identity_system}:"
+    maps: list[tuple[str, str, str, str]] = []
+    for mapping in value_mappings:
+        vocabulary = bound.get(mapping.concept_ref.removeprefix(prefix))
+        if not mapping.approved or mapping.source_value is None or vocabulary is None:
+            continue
+        maps += [(vocabulary, mapping.source_value, spec.identity_system, code)
+                 for code in mapping.codes]
+    return tuple(maps)
 
 
 def _load_spec(path: Path) -> ConceptSourceSpec:

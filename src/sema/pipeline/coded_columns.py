@@ -73,7 +73,11 @@ from sema.models.assertions import VERIFIED, Assertion, AssertionPredicate
 from sema.models.config import BuildConfig
 from sema.models.extraction import ExtractedColumn
 from sema.models.physical_key import CanonicalRef
-from sema.pipeline.dictionary_import_utils import Dictionary, read_dictionary
+from sema.pipeline.dictionary_import_utils import (
+    Dictionary,
+    read_dictionary,
+    write_dictionary_relations,
+)
 from sema.pipeline.observed_values import write_observed_value_sets
 
 _VERIFIED_TERM_CONFIDENCE = 0.95
@@ -120,6 +124,7 @@ def run_coded_columns(
     joins: dict[str, list[Assertion]] = {}
     for schema, columns in by_schema.items():
         run = _Run(loader, values, dictionary, columns, by_ref, run_id, schema)
+        write_dictionary_relations(loader, dictionary, schema)
         stated = [(domain, c) for domain, c in placed if c.schema == schema]
         decided = {
             column for column, candidates in _candidates(run, profiles, bound, stated).items()
