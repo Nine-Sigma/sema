@@ -92,3 +92,22 @@ def test_a_relation_without_a_constant_predicate_is_no_map(memory: Memory) -> No
     )
 
     assert candidates(ID, source.profiles(), source) == []
+
+
+def test_beside_a_code_list_both_directions_are_listed(memory: Memory) -> None:
+    source = memory(
+        "cm",
+        CONCEPTS_SQL,
+        MAP_SQL,
+        "CREATE TABLE cm.lib__codes AS SELECT * FROM (VALUES ('S01', 'First'),"
+        " ('S02', 'Second'), ('S03', 'Third'), ('S04', 'Fourth'), ('S05', 'Fifth'))"
+        " t(code, label)",
+    )
+
+    found = candidates(ID, source.profiles(), source)
+
+    readings = {(b.slots["subject"], b.slots["target_relation"]) for b in found}
+    assert readings == {
+        ("source_code", source.ref("lib__concepts")),
+        ("target_id", source.ref("lib__codes")),
+    }

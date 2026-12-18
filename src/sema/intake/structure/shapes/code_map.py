@@ -65,7 +65,8 @@ def verify(
     subject, obj, predicate = columns
     key = keys[0]
     split = _split(mapped)
-    if split is None or split[1] is not predicate or obj not in split[0]:
+    pair = {subject.name, obj.name}
+    if split is None or split[1] is not predicate or pair != {c.name for c in split[0]}:
         failures.append(failure("map_columns", mapped.ref.name, predicate=predicate.name))
     if not is_id(target, key):
         failures.append(failure("id_is_unique", target.ref.name, key.name))

@@ -12,6 +12,7 @@ from sema.intake.roles.eligibility_utils import RunDescriptor
 from sema.intake.run.decisions import Decision, apply_structure_decisions
 from sema.intake.structure.shapes.base import SlotBinding
 from sema.intake.structure.structure import BoundEntry
+from sema.intake.verify.roles import verify_roles
 from tests.unit.intake.eligibility_env import eligibility, memory_source, run_roles
 from tests.unit.intake.structure.shapes.shapes_env import Source
 from tests.unit.intake.structure_env import fresh_tools, run
@@ -95,3 +96,5 @@ def test_a_decided_code_map_assembles_the_mappings_section(
         "source_code", "relationship", "target_id",
     )
     assert ("mappings", ID) in [(e.section, e.template) for e in spec.shape or []]
+    verdict = verify_roles(roles, fresh_tools(library, tmp_path / "verify"), spec=spec)
+    assert verdict.failures == ()
