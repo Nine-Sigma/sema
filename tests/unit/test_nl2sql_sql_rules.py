@@ -54,10 +54,19 @@ def _user(sent: list[dict[str, str]]) -> str:
     return user
 
 
-def test_the_core_rules_are_one_generic_sql_rule() -> None:
+def test_the_core_rules_are_two_generic_sql_rules() -> None:
     core = _core()
-    assert len(core) == 1 and isinstance(core[0], str) and core[0] != ""
+    assert len(core) == 2 and all(isinstance(r, str) and r != "" for r in core)
     assert _core() == core
+
+
+def test_the_fanout_rule_reaches_the_system_message() -> None:
+    from sema.consumers.nl2sql.sql_rules import sql_messages
+
+    [fanout] = [r for r in _core() if "one-to-many" in r]
+    assert "its own subquery or CTE" in fanout
+    system = sql_messages("Question: who?")[0]
+    assert system["role"] == "system" and f"- {fanout}" in system["content"]
 
 
 def test_with_no_caller_lines_the_core_rules_reach_the_model_in_a_system_message() -> None:
@@ -86,15 +95,16 @@ def test_the_callers_conventions_sit_before_the_question() -> None:
         assert user.index(block) < user.rindex("\nQuestion: ")
 
 
+@pytest.mark.parametrize("index", [0, 1])
 @pytest.mark.parametrize("stated_as", ["sql_rules", "conventions"])
-def test_a_core_rule_the_caller_states_is_sent_once(stated_as: str) -> None:
+def test_a_core_rule_the_caller_states_is_sent_once(stated_as: str, index: int) -> None:
     llm = _llm(_good())
-    [rule] = _core()
+    rule = _core()[index]
     _plan(llm, **{stated_as: (rule,)})
     sent = _sent(llm, 0)
     assert sum(m["content"].count(rule) for m in sent) == 1
     if stated_as == "sql_rules":
-        assert sent[0] == _system(rule)
+        assert sent[0] == _system(*(r for r in _core() if r != rule), rule)
 
 
 def test_a_repair_keeps_the_system_message() -> None:
