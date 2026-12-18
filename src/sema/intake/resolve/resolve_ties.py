@@ -55,7 +55,8 @@ class _Open:
 
 def settle_ties(run: RolesRun, settle: Settle, verify: Verify) -> list[Ambiguity]:
     """Settle every open optional role; returns the entries code bound, which Roles no
-    longer lists. ``settle`` makes one member ask; ``verify`` is the role-check verifier."""
+    longer lists, and those a failed member ask leaves open. ``settle`` makes one member
+    ask; ``verify`` is the role-check verifier."""
     bound: list[Ambiguity] = []
     tied: dict[str, list[tuple[_Open, tuple[str, ...]]]] = {}
     for found in _open_optional(run):
@@ -148,12 +149,17 @@ def _member_ask(
     verify: Verify,
 ) -> list[Ambiguity]:
     """One reference-shaped ask over each entry's proved columns and ``none``; an entry
-    the ask leaves open, or whose named column fails its checks, binds ``none``."""
+    the ask leaves open, or whose named column fails its checks, binds ``none``. A failed
+    or refused ask is no evidence for ``none``, so its entries stay open."""
+    run.failed.difference_update(found.entry.subject for found, _ in entries)
     settle(_tie_ask(relation, entries))
     bound = []
     for found, _ in entries:
         subject = found.entry.subject
         stated = run.accepted.get(subject)
+        if stated is None and subject in run.failed:
+            bound.append(_kept_open(run, found, run.left[subject]))
+            continue
         if stated is None:
             left = run.left.get(subject, "no answer named a member")
             bound.append(_bind(run, found, NONE, f"none: the member ask left it open ({left})"))
@@ -244,7 +250,8 @@ def _kept_open(run: RolesRun, found: _Open, outcome: str) -> Ambiguity:
     run.accepted.pop(subject, None)
     run.recorded.pop(subject, None)
     run.agreed.discard(subject)
-    reason = f"{found.entry.reason}; the tie ask left it open: {outcome}"
+    said = f"the tie ask left it open: {outcome}"
+    reason = f"{found.entry.reason}; {said}" if found.entry.reason else said
     run.left[subject] = reason
     members = ranked_first(found.entry.members, run.ranked.get(subject, ()))
     return found.entry.model_copy(update={"reason": reason, "members": members})

@@ -371,6 +371,7 @@ def _leave_roles_open(run: RolesRun, ask: RoleAsk, attempt: RoleAttempt) -> None
     if attempt.problem is not None:
         reason = entry_reason(attempt.problem, attempt.error)
         run.left.update({entry.subject: reason for entry in ask.entries})
+        run.failed.update(entry.subject for entry in ask.entries)
         return
     stated, failures = dict(attempt.stated), attempt.failures
     while failures:

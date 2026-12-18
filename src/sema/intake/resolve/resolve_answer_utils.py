@@ -45,7 +45,8 @@ class RolesRun:
     """Choices accepted so far by subject, with each one's call key, reason, and findings;
     the reason every entry the model left open stays open, the answers ranked first on
     each it failed or the two asks disagreed on, each contested lexicon claim, the subjects
-    two asks agreed on, and each relation's disagreement count."""
+    two asks agreed on, each relation's disagreement count, and the subjects whose last
+    ask failed or was refused."""
 
     structure: StructureResult
     profiles: list[RelationProfile]
@@ -61,6 +62,7 @@ class RolesRun:
     contested: dict[str, str] = field(default_factory=dict)
     agreed: set[str] = field(default_factory=set)
     disagreements: dict[str, int] = field(default_factory=dict)
+    failed: set[str] = field(default_factory=set)
 
     def roles(
         self,
