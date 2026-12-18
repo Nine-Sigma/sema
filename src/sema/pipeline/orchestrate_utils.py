@@ -266,7 +266,7 @@ def _compute_embeddings(
 
         for label in embeddable_labels:
             nodes = [n for n in loader.query_nodes_by_label(label)
-                     if n.get("model_role") != "TARGET"]
+                     if n.get("model_role") != "TARGET" and n.get("embeddable") is not False]
             if not nodes:
                 continue
             key_spec = EMBEDDING_KEY_MAP.get(label, ("name",))

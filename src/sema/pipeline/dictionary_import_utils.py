@@ -16,6 +16,7 @@ from sema.binding.spec import ConceptSourceSpec, load_concept_source_spec
 from sema.engine.coded_column_utils import StatedDomain
 from sema.engine.declared_join_utils import DeclaredJoin, DictionaryEntity, InlineList
 from sema.graph.cross_layer_bridge import write_value_bridge
+from sema.graph.hierarchy_term import write_hierarchy_term
 from sema.graph.loader import GraphLoader
 from sema.ingest.duckdb_staging import Staging
 from sema.intake.land.relations import RelationProvider
@@ -97,11 +98,11 @@ def warn_unwritten_spec(spec_path: str | None) -> None:
 def write_dictionary_hierarchy(
     loader: GraphLoader, dictionary: Dictionary | None, source_schema: str,
 ) -> None:
-    """The spec's hierarchy as `PARENT_OF`, in the namespace each row states, and each node's
-    label from the import. No embedding is written here."""
+    """The spec's hierarchy as `PARENT_OF`, in the namespace each row states; a node the
+    graph lacks is created with its label from the import and is never embedded."""
     for vocabulary, code, label in dictionary.hierarchy_labels if dictionary else ():
-        loader.upsert_term(code=code, label=label, source="dictionary_hierarchy", confidence=1.0,
-                           source_schema=source_schema, vocabulary_name=vocabulary)
+        write_hierarchy_term(loader, code=code, label=label, vocabulary_name=vocabulary,
+                             source_schema=source_schema)
     for vocabulary, parent, child in dictionary.hierarchy if dictionary else ():
         loader.add_term_hierarchy(parent_code=parent, child_code=child,
                                   source_schema=source_schema, vocabulary_name=vocabulary)
