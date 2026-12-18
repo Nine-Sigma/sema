@@ -193,7 +193,7 @@ def test_a_code_map_over_a_code_list_yields_source_code_to_concept_pairs(
         ("Colour_Codes", "G", "maps to", "8"),
         ("Colour_Codes", "B", "maps to", "8"),
     }
-    assert result.authored.ambiguous_mapping_rows == 0
+    assert result.ambiguous_mapping_rows == 0
 
 
 def test_a_bare_code_two_code_lists_carry_is_kept_out_and_counted(
@@ -213,4 +213,4 @@ def test_a_bare_code_two_code_lists_carry_is_kept_out_and_counted(
         ("Colour_Codes", "G", "maps to", "8"),
         ("Letter_Codes", "Z", "maps to", "9"),
     }
-    assert result.authored.ambiguous_mapping_rows == 1
+    assert result.ambiguous_mapping_rows == 1

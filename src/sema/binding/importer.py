@@ -46,8 +46,10 @@ from sema.binding.lifecycle_utils import lifecycle_columns, lifecycle_of, retire
 from sema.binding.mappings_utils import (
     SssomMapping,
     add_refs,
+    bare_subjects,
     exact_refs,
     read_mappings,
+    resolved_subjects,
     subject_index,
 )
 from sema.binding.models import AuthoredEvidence
@@ -73,6 +75,7 @@ class ConceptImport:
     manifest: dict[str, Any]
     authored: AuthoredEvidence
     table_schemas: dict[str, TableSchema] = field(default_factory=dict)
+    ambiguous_mapping_rows: int = 0
 
 
 def import_concept_source(
@@ -96,7 +99,7 @@ def import_concept_source(
         else EntityTables()
     )
     loaded = _loaded_refs(spec, collected)
-    mappings = _apply_mappings(spec, provider, collected, loaded)
+    mappings, ambiguous_rows = _apply_mappings(spec, provider, collected, loaded)
     manifest: dict[str, Any] = {
         "manifest_version": MANIFEST_VERSION,
         "descriptor": {
@@ -117,7 +120,10 @@ def import_concept_source(
         clear_term_staging(staging, spec.external_namespace)
     _log_summary(spec, collected, manifest)
     return ConceptImport(
-        manifest=manifest, authored=authored, table_schemas=tables.schemas
+        manifest=manifest,
+        authored=authored,
+        table_schemas=tables.schemas,
+        ambiguous_mapping_rows=ambiguous_rows,
     )
 
 
@@ -202,19 +208,30 @@ def _apply_mappings(
     provider: RelationProvider,
     collected: Collected,
     loaded: set[RefKey],
-) -> list[SssomMapping]:
+) -> tuple[list[SssomMapping], int]:
+    """Bare subjects match a loaded id only when one term or concept carries it."""
     if spec.mappings is None:
-        return []
+        return [], 0
     loaded_ids = {loaded_id for _, loaded_id in loaded}
     loaded_ids |= {term["code"] for term in collected.terms}
     subjects = subject_index(spec.identity_system, loaded_ids)
-    mappings = read_mappings(spec.mappings, provider, subjects)
-    refs = exact_refs(mappings, spec.mappings.exact_predicates, subjects)
+    unique, ambiguous = bare_subjects(_owners(collected))
+    readable = {**{code: code for code in [*unique, *ambiguous]}, **subjects}
+    read = read_mappings(spec.mappings, provider, readable)
+    mappings, ambiguous_rows = resolved_subjects(read, subjects, unique)
+    refs = exact_refs(mappings, spec.mappings.exact_predicates)
     for term in collected.terms:
         add_refs(term, refs.get(term["code"], set()))
     for concept_id, prop in collected.properties.items():
         add_refs(prop, refs.get(concept_id, set()))
-    return mappings
+    return mappings, ambiguous_rows
+
+
+def _owners(collected: Collected) -> list[tuple[str | None, str]]:
+    owners: list[tuple[str | None, str]] = [(None, concept) for concept in collected.properties]
+    owners += [(term["vocabulary"], term["code"]) for term in collected.terms]
+    owners += [(term.vocabulary, term.code) for term in collected.staged]
+    return owners
 
 
 def _scheme_entities(spec: ConceptSourceSpec, properties: list[Record]) -> list[Record]:

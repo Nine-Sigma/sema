@@ -210,6 +210,8 @@ def test_exact_mapping_becomes_external_ref_and_close_mapping_stays_whole() -> N
             "subject_label": None,
             "object_label": None,
             "confidence": None,
+            "subject_code": "RACE_B",
+            "subject_vocabulary": "VS_RACE",
         }
     ]
     assert len(result.authored.mappings) == 3

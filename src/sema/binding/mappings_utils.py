@@ -6,6 +6,8 @@ never by a scope subquery, so the mappings relation may live on any provider.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from pydantic import BaseModel
 
 from sema.binding.importer_utils import Record, RefKey, as_text, fetch, refs_payload
@@ -22,6 +24,8 @@ class SssomMapping(BaseModel):
     subject_label: str | None = None
     object_label: str | None = None
     confidence: float | None = None
+    subject_code: str | None = None
+    subject_vocabulary: str | None = None
 
 
 def split_curie(curie: str) -> RefKey | None:
@@ -30,10 +34,44 @@ def split_curie(curie: str) -> RefKey | None:
 
 
 def subject_index(identity_system: str, loaded_ids: set[str]) -> dict[str, str]:
-    """Subject to loaded id: ``<system>:<id>``, or the id itself, bare or a CURIE."""
+    """Subject CURIE to loaded id: ``<system>:<id>``, or the id when it is a CURIE."""
     index = {f"{identity_system}:{loaded_id}": loaded_id for loaded_id in loaded_ids}
-    index.update({i: i for i in loaded_ids})
+    index.update({i: i for i in loaded_ids if split_curie(i) is not None})
     return index
+
+
+def bare_subjects(
+    owners: Iterable[tuple[str | None, str]],
+) -> tuple[dict[str, str | None], frozenset[str]]:
+    """Each id exactly one loaded term or concept carries, with its vocabulary (``None`` for a
+    concept), and the ids more than one carries."""
+    carriers: dict[str, set[str | None]] = {}
+    for vocabulary, code in owners:
+        carriers.setdefault(code, set()).add(vocabulary)
+    unique = {code: next(iter(found)) for code, found in carriers.items() if len(found) == 1}
+    return unique, frozenset(carriers) - unique.keys()
+
+
+def resolved_subjects(
+    mappings: list[SssomMapping],
+    subjects: dict[str, str],
+    unique: dict[str, str | None],
+) -> tuple[list[SssomMapping], int]:
+    """Mappings with their subject's loaded code and vocabulary, less those whose subject
+    is a bare id several loaded terms carry; the second value counts those."""
+    index = {**{code: code for code in unique}, **subjects}
+    kept = [
+        mapping.model_copy(update={
+            "subject_code": index[mapping.subject_id],
+            "subject_vocabulary": unique.get(index[mapping.subject_id]),
+        })
+        for mapping in mappings
+        if mapping.subject_id in index
+    ]
+    dropped = len(mappings) - len(kept)
+    if dropped:
+        logger.info("Mappings: kept out {} rows whose bare subject several terms carry", dropped)
+    return kept, dropped
 
 
 def read_mappings(
@@ -68,14 +106,14 @@ def read_mappings(
 
 
 def exact_refs(
-    mappings: list[SssomMapping], exact_predicates: list[str], subjects: dict[str, str]
+    mappings: list[SssomMapping], exact_predicates: list[str]
 ) -> dict[str, set[RefKey]]:
-    """Object refs per loaded id, for exact-match predicates only."""
+    """Object refs per loaded id (see ``resolved_subjects``), for exact-match predicates only."""
     refs: dict[str, set[RefKey]] = {}
     for mapping in mappings:
         target = split_curie(mapping.object_id)
         if mapping.predicate_id in exact_predicates and target:
-            refs.setdefault(subjects[mapping.subject_id], set()).add(target)
+            refs.setdefault(mapping.subject_code or mapping.subject_id, set()).add(target)
     return refs
 
 
