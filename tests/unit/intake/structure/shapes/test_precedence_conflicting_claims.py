@@ -144,9 +144,10 @@ def test_library_data_element_ambiguity_offers_the_denormalized_reading(
     """partner SL, database medium, no hint: the data element relation stays open with every reading.
 
     Needs three rules: "values are not concepts" (the crosswalk value set leaves), "conflicting
-    claims open it" (two edge-list claims keep the relation's single-relation candidates), and
+    claims open it" (the edge-list claim keeps the relation's single-relation candidates), and
     "group is an entity" (the spurious synonym group key leaves; on HEAD since 53d084e, and
-    dev-denorm's open work must keep it). It stays red until all three hold.
+    dev-denorm's open work must keep it). The distinct counts decide the edge direction, so one
+    edge-list claim remains.
     """
     relation = library.ref(LIBRARY_VALUES)
 
@@ -157,4 +158,4 @@ def test_library_data_element_ambiguity_offers_the_denormalized_reading(
     assert _member(_denormalized(relation, LIBRARY_GROUP_BY)) in members
     assert _member(_denormalized(relation, LIBRARY_SPURIOUS_GROUP_BY)) not in members
     assert not any(m.startswith("concept_and_value_set(") for m in members)
-    assert sum(m.startswith("edge_list_hierarchy(") for m in members) == 2
+    assert sum(m.startswith("edge_list_hierarchy(") for m in members) == 1
