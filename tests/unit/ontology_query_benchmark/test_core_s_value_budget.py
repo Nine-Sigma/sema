@@ -91,7 +91,7 @@ def test_an_anchor_member_list_over_the_budget_is_trimmed_until_the_text_fits() 
     members = [f"M{i:04d}" for i in range(2000)]
     sco = SemanticContextObject(hierarchy_anchors=[HierarchyAnchor(
         code="KX", label="kind group", table="crate", column="kind_code",
-        member_count=len(members), member_codes=members)])  # fmt: skip
+        member_count=len(members) + 1, member_codes=members)])  # a capped list: no relation
     dialect = DuckDBConnector.sql_dialect or ""
     max_chars = len(build_sql_prompt(sco, QUESTION, dialect, max_chars=sys.maxsize)) // 2
 
@@ -100,8 +100,8 @@ def test_an_anchor_member_list_over_the_budget_is_trimmed_until_the_text_fits() 
     kept = sco.model_copy(update={"hierarchy_anchors": [cut]})
     text = "\n".join(render_sections(kept, dialect))
     assert len(build_sql_prompt(kept, QUESTION, dialect, max_chars=sys.maxsize)) <= max_chars
-    assert cut.truncated and cut.member_count == len(members) and cut.member_codes
-    assert f"{len(cut.member_codes)} of {len(members)} members" in text
+    assert cut.truncated and cut.member_count == len(members) + 1 and cut.member_codes
+    assert f"{len(cut.member_codes)} of {len(members) + 1} members" in text
 
 
 def test_core_generations_bound_never_cuts_a_fitted_prompt() -> None:

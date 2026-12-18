@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 pytestmark = pytest.mark.unit
 
@@ -441,3 +441,18 @@ class TestGovernedValuesReachContext:
             "status": "rejected", "confidence": 1.0,
         }])
         assert prune_to_sco(candidate_set).governed_values == []
+
+
+def test_an_anchor_reaches_closure_only_when_the_question_states_its_label() -> None:
+    engine = RetrievalEngine(MagicMock())
+    anchors = [{"type": "hierarchy_anchor", "label": label, "table": "t", "column": "c"}
+               for label in ("sail rig", "steam rig")]
+    with patch.object(engine, "vector_search", return_value=[]), \
+            patch.object(engine, "_lexical_search", return_value=[{"node_type": "term"}]), \
+            patch("sema.pipeline.retrieval.merge_and_rank_candidates", side_effect=list), \
+            patch.object(engine, "_dispatch_non_entity_hit", return_value=anchors), \
+            patch("sema.pipeline.retrieval.closure_candidates", return_value=[]) as closure:
+        found = engine.retrieve("Which hull carries a sail rig?")
+    seen = [c["label"] for c in closure.call_args.args[2] if c["type"] == "hierarchy_anchor"]
+    assert seen == ["sail rig"]
+    assert [c["label"] for c in found.candidates] == ["sail rig"]

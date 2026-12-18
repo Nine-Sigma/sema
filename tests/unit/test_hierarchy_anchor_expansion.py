@@ -45,13 +45,14 @@ class FixtureGraph:
         return seen
 
     def anchor_rows(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-        depth = int(re.search(r"PARENT_OF\*1\.\.(\d+)", query).group(1))  # type: ignore[union-attr]
+        depth = int(re.search(r"PARENT_OF\*0\.\.(\d+)", query).group(1))  # type: ignore[union-attr]
         rows = []
         for anchor in self.labels:
             vocab_ok = params["vocabulary_name"] in (None, anchor[0])
-            if anchor[1] != params["code"] or not vocab_ok:
+            in_hierarchy = any(anchor in edge for edge in self.parent_of)
+            if anchor[1] != params["code"] or not vocab_ok or not in_hierarchy:
                 continue
-            under = self.descendants(anchor, depth)
+            under = self.descendants(anchor, depth) | {anchor}
             bridged = {s for s, t in self.maps_to if t in under}
             for (table, column, *schema), members in sorted(self.value_sets.items()):
                 hit = sorted(code for _, code in members & (under | bridged))
@@ -136,7 +137,8 @@ def test_anchor_over_bridged_members_names_the_column_and_count() -> None:
 
 
 def test_acris_shaped_class_anchor_resolves_to_the_document_type_column() -> None:
-    found = anchors(engine_over(acris_shaped_graph()), "documents that are a kind of mortgage")
+    found = anchors(engine_over(acris_shaped_graph()),
+                    "documents that are mortgages & instruments")
 
     by_anchor = {a["code"]: a for a in found}
     mortgages = by_anchor["MORTGAGES & INSTRUMENTS"]
@@ -183,10 +185,31 @@ def test_graph_without_hierarchy_edges_keeps_the_context_unchanged() -> None:
     assert "hierarchy_anchors" not in dumped
 
 
+def test_a_leaf_anchors_its_own_mapped_codes_and_an_anchor_counts_its_own() -> None:
+    g = two_vocabulary_graph()
+    own = g.term("SRC", "c4", "vehicle, other")
+    g.maps_to.add((own, ("STD", "S100")))
+    g.value_sets[("fleet", "kind_code")].add(own)
+
+    leaf = anchors(engine_over(g), "every car")
+    top = anchors(engine_over(g), "every vehicle")
+
+    assert [(a["code"], a["member_codes"]) for a in leaf] == [("S110", ["c1"])]
+    assert [(a["code"], a["member_codes"]) for a in top] == [("S100", ["c1", "c2", "c4"])]
+
+
+def test_an_anchor_the_question_does_not_state_is_dropped() -> None:
+    g = two_vocabulary_graph()
+    g.labels[("STD", "S100")] = "Vehicle class"
+
+    assert anchors(engine_over(g), "every vehicle") == []
+
+
 def test_anchor_query_takes_bounds_as_parameters() -> None:
     query = CypherQueries.expand_hierarchy_anchor(max_depth=4)
 
-    assert "PARENT_OF*1..4" in query
+    assert "PARENT_OF*0..4" in query
+    assert "EXISTS { MATCH (anchor)-[:PARENT_OF]-(:Term) }" in query
     assert "$member_cap" in query
     assert "MAPS_TO_CONCEPT" in query
 
