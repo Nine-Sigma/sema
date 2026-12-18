@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from sema.binding.importer import import_concept_source
+from sema.binding.mappings_utils import SssomMapping
 from sema.binding.models import AuthoredValueMapping
 from sema.binding.spec import ConceptSourceSpec, load_concept_source_spec
 from sema.engine.coded_column_utils import StatedDomain
@@ -78,7 +79,8 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
     hierarchy = _parent_pairs(manifest["relationships"])
     return Dictionary(spec.id, tuple(domains), code_lists, roles, reference_keys,
                       entities, joins, inline_lists, hierarchy,
-                      _concept_maps(spec, manifest["entities"], imported.authored.value_mappings),
+                      _concept_maps(spec, manifest["entities"], imported.authored.value_mappings)
+                      + _mapped_pairs(spec, imported.authored.mappings),
                       _hierarchy_labels(manifest, hierarchy))
 
 
@@ -168,6 +170,23 @@ def _concept_maps(
         maps += [(vocabulary, mapping.source_value, spec.identity_system, code)
                  for code in mapping.codes]
     return tuple(maps)
+
+
+def _mapped_pairs(
+    spec: ConceptSourceSpec, mappings: list[SssomMapping],
+) -> tuple[tuple[str, str, str, str], ...]:
+    """Each map-relation row a term carries: (its vocabulary, its code), the key the
+    coded-column step writes that member under, to its object in the spec's own system. A
+    row whose subject a concept carries has no member key and is skipped."""
+    pairs = tuple(
+        (m.subject_vocabulary, m.subject_code or m.subject_id, spec.identity_system, m.object_id)
+        for m in mappings if m.subject_vocabulary is not None
+    )
+    if len(pairs) < len(mappings):
+        logger.info(f"Map relation of {spec.id}: {len(mappings) - len(pairs)} of "
+                    f"{len(mappings)} rows name a concept, which has no member key; "
+                    "they get no MAPS_TO_CONCEPT edge")
+    return pairs
 
 
 def _load_spec(path: Path) -> ConceptSourceSpec:
