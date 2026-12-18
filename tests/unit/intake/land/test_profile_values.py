@@ -148,11 +148,19 @@ def test_schema_text_refused_without_a_structure_output(env: Env) -> None:
 
 
 def test_metadata_only_reads_no_rows_of_a_bound_warehouse_relation(env: Env) -> None:
-    tools = make_tools(env, structure=BoundStructure(frozenset({SYN_CONCEPT.name})))
+    from sema.log import logger
 
-    assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"]) == []
+    tools = make_tools(env, structure=BoundStructure(frozenset({SYN_CONCEPT.name})))
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(str(message)), level="INFO")
+    try:
+        assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"]) == []
+    finally:
+        logger.remove(sink)
 
     assert env.issued == [] and env.sql_lines() == []
+    (line,) = [line for line in lines if "schema text of" in line]
+    assert SYN_CONCEPT.name in line and "1 of 1 columns unapproved" in line
 
 
 def test_full_tier_reads_a_bound_warehouse_relation(env: Env) -> None:

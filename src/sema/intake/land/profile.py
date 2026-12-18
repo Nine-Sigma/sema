@@ -49,6 +49,7 @@ from sema.intake.land.profile_utils import (
     text_sql,
 )
 from sema.intake.land.relations import RelationProvider
+from sema.log import logger
 from sema.models.config import BuildConfig, EvidenceTier
 
 __all__ = [
@@ -288,10 +289,13 @@ class ProfileTools:
                 f"columns {', '.join(sensitive)} of {ref.name} are bound to sensitive,"
                 " so their text is never read"
             )
-        if ref.provider == "warehouse" and not all(
-            self.values_approved(ref, column) for column in columns
-        ):
+        unapproved = [c for c in columns if not self.values_approved(ref, c)]
+        if ref.provider == "warehouse" and unapproved:
             # a warehouse table bound as a dictionary may be misclassified data
+            logger.info(
+                "schema text of {} not read: {} of {} columns unapproved under {}",
+                ref.name, len(unapproved), len(columns), self.policy.tier,
+            )
             return []
         quoted = [self.provider.quote(ref, column) for column in columns]
         statement = text_sql(self.provider.relation_sql(ref), quoted, limit)
