@@ -73,32 +73,42 @@ def test_the_map_relation_lists_a_code_map_member(library: Source, tmp_path: Pat
     assert _map_member(structure).startswith(ID)
 
 
-def _reading(tools: ProfileTools, tier: str) -> ProfileTools:
-    """The same tools under the evidence tier `tier`."""
-    return ProfileTools(tools.provider, EvidencePolicy(tier=tier), tools.ledger,
-                        stage=tools.stage, land=tools.land)
-
-
-def _assembled(library: Source, tmp_path: Path, tier: str) -> tuple[Any, Any, ProfileTools]:
-    """The roles and spec of a decided code_map, its decision taken under `tier`."""
+def _kept(library: Source, tmp_path: Path) -> Any:
+    """The structure with the code_map decided and the code list bound."""
     structured = run(library, fresh_tools(library, tmp_path / "structure"))
     decision = Decision(stage="structure", subject=MAP, choice=_map_member(structured))
-    tools = _reading(fresh_tools(library, tmp_path / "decided"), tier)
     decided = apply_structure_decisions(
-        structured, [decision], library.land, tools, provider=library.provider,
+        structured, [decision], library.land, fresh_tools(library, tmp_path / "decided"),
+        provider=library.provider,
     )
-    kept = decided.model_copy(update={
+    return decided.model_copy(update={
         "bound": (*_map_entries(decided), _code_list_entry()),
         "ambiguities": (),
     })
-    roles = run_roles(library, kept, tmp_path / "roles")
+
+
+def _role_tools(library: Source, structure: Any, ledger_dir: Path, **policy: Any) -> ProfileTools:
+    """Roles-stage tools under `policy`, as the run builds them from its tier and approvals."""
+    base = fresh_tools(library, ledger_dir, stage="roles", structure=structure)
+    return ProfileTools(base.provider, EvidencePolicy(**policy), base.ledger, stage="roles",
+                        structure=structure, land=base.land)
+
+
+def _assembled(library: Source, tmp_path: Path, **policy: Any) -> tuple[Any, Any, ProfileTools]:
+    """The roles, the spec and the Roles-stage tools of a decided code_map."""
+    kept = _kept(library, tmp_path)
+    tools = _role_tools(library, kept, tmp_path / "roles", **policy)
+    roles = eligibility().run_roles(kept, library.profiles(), tools)
     return roles, eligibility().assemble_spec(DESCRIPTOR, roles), tools
+
+
+APPROVED = {"tier": "bounded_values", "allowlist": frozenset({(MAP, "relationship")})}
 
 
 def test_a_decided_code_map_assembles_the_mappings_section(
     library: Source, tmp_path: Path
 ) -> None:
-    roles, spec, _ = _assembled(library, tmp_path, "full")
+    roles, spec, _ = _assembled(library, tmp_path, **APPROVED)
 
     assert spec is not None and spec.mappings is not None
     assert spec.mappings.relation.name == MAP
@@ -115,18 +125,26 @@ def test_a_decided_code_map_assembles_the_mappings_section(
 def test_the_read_predicate_is_the_one_the_import_reads(library: Source, tmp_path: Path) -> None:
     from sema.binding.importer import import_concept_source
 
-    _, spec, _ = _assembled(library, tmp_path, "full")
+    _, spec, _ = _assembled(library, tmp_path, **APPROVED)
     mappings = import_concept_source(spec, library.tools.provider, dataset_map={}).authored.mappings
 
     assert mappings
     assert {m.predicate_id for m in mappings} == set(spec.mappings.exact_predicates)
 
 
-def test_a_policy_that_withholds_values_reads_none_and_asks_for_none(
+def test_a_withheld_predicate_raises_the_value_ask_for_that_one_column(
     library: Source, tmp_path: Path
 ) -> None:
-    _, spec, tools = _assembled(library, tmp_path, "metadata_only")
+    _, spec, tools = _assembled(library, tmp_path, tier="bounded_values")
 
+    assert [r.columns for r in tools.value_requests if r.relation == MAP] == [("relationship",)]
     assert spec is not None and spec.mappings is not None
     assert spec.mappings.exact_predicates == ["skos:exactMatch"]
+
+
+def test_the_structure_step_reads_no_predicate_value(library: Source, tmp_path: Path) -> None:
+    tools = fresh_tools(library, tmp_path / "structure")
+    structured = run(library, tools)
+
     assert [r for r in tools.value_requests if r.relation == MAP] == []
+    assert not [e for e in _map_entries(structured) if "predicate_value" in e.binding.evidence]
