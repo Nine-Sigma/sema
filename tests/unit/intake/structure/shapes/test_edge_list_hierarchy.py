@@ -32,6 +32,17 @@ PAIRS = (
     " ('C', 'B', 'seen twice'), ('D', 'B', 'seen once'), ('E', 'A', 'seen twice'),"
     " ('F', 'E', 'seen once')) t(child, parent, note)"
 )
+# One root, three children, six grandchildren; the columns' names do not say which is the parent.
+TREE_NODES = (
+    "CREATE TABLE tr.nodes AS SELECT * FROM (VALUES ('R'), ('A'), ('B'), ('C'), ('A1'), ('A2'),"
+    " ('B1'), ('B2'), ('C1'), ('C2')) t(id)"
+)
+TREE = (
+    "CREATE TABLE tr.links AS SELECT * FROM (VALUES ('A', 'R'), ('B', 'R'), ('C', 'R'),"
+    " ('A1', 'A'), ('A2', 'A'), ('B1', 'B'), ('B2', 'B'), ('C1', 'C'), ('C2', 'C')) t(x, y)"
+)
+# A chain: both columns hold three distinct ids, so the data does not decide the direction.
+CHAIN = "CREATE TABLE ch.links AS SELECT * FROM (VALUES ('B', 'A'), ('C', 'B'), ('D', 'C')) t(x, y)"
 
 
 def _with_slots(bindings: list[object], **slots: str) -> list[object]:
@@ -125,3 +136,24 @@ def test_two_link_relation_with_a_non_resolving_column_is_an_edge_relation(
     (only,) = found
     assert only.relations == (nodes, pairs)
     assert only.slots["concept_relation"] == nodes and only.slots["id"] == "id"
+
+
+
+def test_edge_relation_offers_the_direction_whose_parent_has_fewer_distinct_values(
+    memory: Memory,
+) -> None:
+    source = memory("tr", TREE_NODES, TREE)
+
+    (only,) = _edge_bindings(source, source.ref("links"))
+
+    assert (only.slots["child"], only.slots["parent"]) == ("x", "y")
+    assert only.evidence["child_distinct_count"] == 9
+    assert only.evidence["parent_distinct_count"] == 4
+
+
+def test_edge_relation_with_equal_distinct_counts_offers_both_directions(memory: Memory) -> None:
+    source = memory("ch", NODES.format(schema="ch"), CHAIN)
+
+    found = _edge_bindings(source, source.ref("links"))
+
+    assert sorted((b.slots["child"], b.slots["parent"]) for b in found) == [("x", "y"), ("y", "x")]
