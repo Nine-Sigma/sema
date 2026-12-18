@@ -212,3 +212,53 @@ def test_a_build_with_the_gate_off_writes_nothing_and_names_the_skipped_writes(
     (warning,) = warnings
     assert "enable_fk_detection" in warning
     assert "PARENT_OF" in warning and "MAPS_TO_CONCEPT" in warning
+
+
+CODE_MAP = (("TK1", "STD_A"), ("TK2", "STD_B"), ("STD_MID", "STD_ROOT"))
+
+
+def _code_mapped_spec() -> dict[str, Any]:
+    spec = _extended_spec()
+    source = spec["concept_source"]
+    del source["value_mappings"]
+    source["mappings"] = {
+        "relation": f"{DECLARED_DICTIONARY_SCHEMA}.code_map",
+        "roles": {"subject_id": "source_code", "predicate_id": "relationship",
+                  "object_id": "target_id"},
+    }
+    return spec
+
+
+@pytest.fixture(scope="module")
+def code_mapped(tmp_path_factory: pytest.TempPathFactory) -> tuple[StepRun, list[str]]:
+    """The map comes from a code_map relation, not the value-mapping section: two code-list
+    codes, and one row whose subject is a concept, which carries no member key."""
+    prepared = prepare_declared_step(tmp_path_factory.mktemp("code_map"))
+    _extend_dictionary(prepared)
+    with Staging(str(prepared.dictionary.staging), schemas=()) as staging:
+        staging.execute(f"CREATE TABLE {DECLARED_DICTIONARY_SCHEMA}.code_map "
+                        "(source_code VARCHAR, target_id VARCHAR, relationship VARCHAR)")
+        staging.execute(f"INSERT INTO {DECLARED_DICTIONARY_SCHEMA}.code_map VALUES "
+                        + _rows(tuple((s, t, "maps to") for s, t in CODE_MAP)))
+    prepared.dictionary.spec.write_text(yaml.safe_dump(_code_mapped_spec(), sort_keys=False),
+                                        encoding="utf-8")
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        return run_step(prepared, _coded_step), messages
+    finally:
+        logger.remove(sink)
+
+
+def test_a_code_map_is_written_from_the_code_list_members_to_the_hierarchy_terms(
+    code_mapped: tuple[StepRun, list[str]],
+) -> None:
+    step, messages = code_mapped
+    maps = _maps_to(step)
+    assert maps == {(("tray_kinds", "TK1"), (SYSTEM, "STD_A")),
+                    (("tray_kinds", "TK2"), (SYSTEM, "STD_B"))}
+    assert {source for source, _ in maps} <= step.built().members[
+        step.refs[("tray_stock", "tray_kind")]]
+    assert {target for _, target in maps} <= {key for edge in _parent_of(step) for key in edge}
+    assert _tray_anchor_rows(step) == [("tray_stock", "tray_kind", ["TK1", "TK2"])]
+    assert [m for m in messages if "1 of 3" in m and "MAPS_TO_CONCEPT" in m]
