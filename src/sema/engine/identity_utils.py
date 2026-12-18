@@ -147,8 +147,8 @@ class EntityFact:
 def entity_identity(
     key_columns: Sequence[str], conflicting: Mapping[str, int], latest_by: str | None,
 ) -> EntityIdentity:
-    """Each attribute with conflicts takes the greatest `latest_by` when that column picks one
-    row of each entity (the caller checked it), else stays unresolved; one with none needs no
+    """Each attribute with conflicts takes the greatest `latest_by`, NULLs last, when that
+    column picks one row of each entity (the caller checked it), else stays unresolved; one with none needs no
     rule. No count accepts a min or max, so neither is stated."""
     attributes = tuple(
         ResolvedAttribute(column=name, rule=ResolutionRule.MAX_BY, by=latest_by)
@@ -336,10 +336,10 @@ def _resolve(scope: EntityScope, fact: EntityFact, latest_by: str | None) -> Non
     held = scope.counts.evidence.conflicts(fact.relation, fact.key_columns, attributes)
     groups, conflicting = held if held is not None else (0, {})
     by = (named_columns(columns, [latest_by]) or (None,))[0] if latest_by else None
-    # A NULL ordering value is no greatest value, so it picks no row of its entity.
+    # DISTINCT counts NULL as a value, so a unique (key, by) leaves each entity one row at its
+    # greatest non-NULL version (NULLs last), or its one row when it holds no version.
     ordered = by is not None and by not in fact.key_columns and (
-        scope.counts.distinct(fact.relation, (*fact.key_columns, by)) == fact.rows
-        and scope.counts.null_rows(fact.relation, (by,)) == 0)
+        scope.counts.distinct(fact.relation, (*fact.key_columns, by)) == fact.rows)
     fact.conflict_share = conflict_shares(groups, conflicting)
     fact.identity = entity_identity(fact.key_columns, conflicting, by if ordered else None)
 
