@@ -121,6 +121,27 @@ def _maps_to(step: StepRun) -> set[tuple[tuple[str, str], tuple[str, str]]]:
     }
 
 
+def _hierarchy_terms(step: StepRun) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (args[0], params) for name, args, params in step.built().writes
+        if name == "_run" and "embeddable" in args[0] and params["source_schema"] == IDENTITY_SCHEMA
+    ]
+
+
+def test_a_hierarchy_node_is_created_unembedded_and_an_existing_term_is_left_as_it_is(
+    coded: StepRun,
+) -> None:
+    cyphers = {cypher for cypher, _ in _hierarchy_terms(coded)}
+
+    assert cyphers, "no hierarchy Term written"
+    for cypher in cyphers:
+        head, _, created = cypher.partition("ON CREATE SET")
+        assert "SET" not in head and " SET " not in created
+        assert "t.embeddable = false" in created
+    assert not [kw for name, _, kw in coded.built().writes
+                if name == "upsert_term" and kw.get("source") == "dictionary_hierarchy"]
+
+
 def test_a_three_level_hierarchy_is_written_as_parent_of_in_its_own_namespace(
     coded: StepRun,
 ) -> None:
@@ -136,8 +157,7 @@ def test_each_hierarchy_term_carries_its_concept_name_at_the_parent_of_keys(
 ) -> None:
     labeled = {
         (term_namespace(kw["vocabulary_name"]), kw["code"]): kw["label"]
-        for name, _, kw in coded.built().writes if name == "upsert_term"
-        if kw["source_schema"] == IDENTITY_SCHEMA
+        for _, kw in _hierarchy_terms(coded)
     }
     endpoints = {key for edge in _parent_of(coded) for key in edge}
     assert labeled == {(SYSTEM, code): code.lower() for code in ("STD_ROOT", "STD_MID",

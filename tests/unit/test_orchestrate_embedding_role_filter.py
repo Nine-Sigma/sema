@@ -27,6 +27,8 @@ NODES: dict[str, list[dict[str, Any]]] = {
     "Term": [
         {"vocabulary_name": "SYN_VOCAB", "code": "C1", "label": "Code one",
          "model_role": "SOURCE"},
+        {"vocabulary_name": "SYN_VOCAB", "code": "H1", "label": "unembedded node",
+         "model_role": "SOURCE", "embeddable": False},
         {"vocabulary_name": f"{TARGET_MARK}VOCAB", "code": f"{TARGET_MARK}C1",
          "label": f"{TARGET_MARK}label", "model_role": "TARGET"},
     ],
@@ -90,3 +92,10 @@ def test_source_and_unroled_nodes_are_written_as_today() -> None:
 
     labels = sorted(label for label, _ in _written(loader))
     assert labels == ["Entity", "Property", "Term"]
+
+
+def test_a_node_marked_unembeddable_is_neither_embedded_nor_written() -> None:
+    model, loader = _run()
+
+    assert not [text for text in model.texts if "unembedded node" in text]
+    assert ("Term", {"vocabulary_name": "SYN_VOCAB", "code": "H1"}) not in _written(loader)
