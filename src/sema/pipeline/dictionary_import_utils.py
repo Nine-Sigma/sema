@@ -25,8 +25,9 @@ class Dictionary:
     """What intake's concept spec states: its domains, each code list's codes and labels, its
     code and display role columns, each foreign key's reference columns, and the import's
     entities, declared joins and inline value lists. `hierarchy` holds (vocabulary, parent,
-    child) and `concept_maps` holds (source vocabulary, source code, concept vocabulary,
-    concept code)."""
+    child), `hierarchy_labels` holds (vocabulary, code, label) for each hierarchy node the
+    import names, and `concept_maps` holds (source vocabulary, source code, concept
+    vocabulary, concept code)."""
 
     spec_id: str
     domains: tuple[StatedDomain, ...]
@@ -38,6 +39,7 @@ class Dictionary:
     inline_lists: tuple[InlineList, ...] = ()
     hierarchy: tuple[tuple[str, str, str], ...] = ()
     concept_maps: tuple[tuple[str, str, str, str], ...] = ()
+    hierarchy_labels: tuple[tuple[str, str, str], ...] = ()
 
 
 def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictionary | None:
@@ -72,15 +74,21 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
         name = f"{item.entity}.{item.property}"
         code_lists[name] = dict(item.codes)
         domains.append(StatedDomain(item.entity, item.property, name))
+    hierarchy = _parent_pairs(manifest["relationships"])
     return Dictionary(spec.id, tuple(domains), code_lists, roles, reference_keys,
-                      entities, joins, inline_lists, _parent_pairs(manifest["relationships"]),
-                      _concept_maps(spec, manifest["entities"], imported.authored.value_mappings))
+                      entities, joins, inline_lists, hierarchy,
+                      _concept_maps(spec, manifest["entities"], imported.authored.value_mappings),
+                      _hierarchy_labels(manifest, hierarchy))
 
 
 def write_dictionary_hierarchy(
     loader: GraphLoader, dictionary: Dictionary | None, source_schema: str,
 ) -> None:
-    """The spec's hierarchy as `PARENT_OF`, in the namespace each row states."""
+    """The spec's hierarchy as `PARENT_OF`, in the namespace each row states, and each node's
+    label from the import. No embedding is written here."""
+    for vocabulary, code, label in dictionary.hierarchy_labels if dictionary else ():
+        loader.upsert_term(code=code, label=label, source="dictionary_hierarchy", confidence=1.0,
+                           source_schema=source_schema, vocabulary_name=vocabulary)
     for vocabulary, parent, child in dictionary.hierarchy if dictionary else ():
         loader.add_term_hierarchy(parent_code=parent, child_code=child,
                                   source_schema=source_schema, vocabulary_name=vocabulary)
@@ -109,6 +117,22 @@ def _parent_pairs(relationships: list[dict[str, Any]]) -> tuple[tuple[str, str, 
         for row in relationships
         if row.get("hierarchical") is True and row["from"]["system"] == row["to"]["system"]
     )
+
+
+def _hierarchy_labels(
+    manifest: dict[str, Any], hierarchy: tuple[tuple[str, str, str], ...],
+) -> tuple[tuple[str, str, str], ...]:
+    """Each hierarchy node's label: its concept's name role, else its term's display."""
+    names = {str(term["code"]): term["display"] for term in manifest["terms"]
+             if term.get("display")}
+    names.update({
+        prop["concept_ref"]["id"]: prop["name"]
+        for entity in manifest["entities"] for prop in entity.get("properties") or []
+        if prop.get("concept_ref") and prop.get("name")
+    })
+    nodes = sorted({(vocabulary, code) for vocabulary, parent, child in hierarchy
+                    for code in (parent, child)})
+    return tuple((vocabulary, code, names[code]) for vocabulary, code in nodes if code in names)
 
 
 def _concept_maps(
