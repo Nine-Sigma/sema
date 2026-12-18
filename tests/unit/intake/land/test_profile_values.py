@@ -155,12 +155,29 @@ def test_metadata_only_reads_no_rows_of_a_bound_warehouse_relation(env: Env) -> 
     sink = logger.add(lambda message: lines.append(str(message)), level="INFO")
     try:
         assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"]) == []
+        assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"]) == []
     finally:
         logger.remove(sink)
 
     assert env.issued == [] and env.sql_lines() == []
     (line,) = [line for line in lines if "schema text of" in line]
     assert SYN_CONCEPT.name in line and "1 of 1 columns unapproved" in line
+    assert [(r.relation, r.columns) for r in tools.value_requests] == [
+        (SYN_CONCEPT.name, ("concept_id",))
+    ]
+
+
+def test_partial_approval_refuses_the_read_and_asks_for_the_rest(env: Env) -> None:
+    policy = make_policy("bounded_values", allowlist=frozenset({(SYN_CONCEPT.name, "concept_id")}))
+    structure = BoundStructure(frozenset({SYN_CONCEPT.name}))
+    tools = make_tools(env, policy, structure=structure)
+
+    assert tools.read_schema_text(SYN_CONCEPT, ["concept_id", "athena_id"]) == []
+
+    assert env.issued == [] and env.sql_lines() == []
+    assert [(r.relation, r.columns) for r in tools.value_requests] == [
+        (SYN_CONCEPT.name, ("athena_id",))
+    ]
 
 
 def test_full_tier_reads_a_bound_warehouse_relation(env: Env) -> None:
