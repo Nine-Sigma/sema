@@ -214,10 +214,13 @@ def test_a_build_with_the_gate_off_writes_nothing_and_names_the_skipped_writes(
     assert "PARENT_OF" in warning and "MAPS_TO_CONCEPT" in warning
 
 
-CODE_MAP = (("TK1", "STD_A"), ("TK2", "STD_B"), ("STD_MID", "STD_ROOT"))
+CODE_MAP = (("TK1", "STD_A", "maps to"), ("TK2", "STD_B", "maps to"),
+            ("STD_MID", "STD_ROOT", "maps to"))
+# A mappings section with mixed SSSOM predicates: only its exact rows are maps.
+MIXED_MAP = (("TK1", "STD_A", "skos:exactMatch"), ("TK2", "STD_B", "skos:broadMatch"))
 
 
-def _code_mapped_spec() -> dict[str, Any]:
+def _code_mapped_spec(exact: list[str] | None) -> dict[str, Any]:
     spec = _extended_spec()
     source = spec["concept_source"]
     del source["value_mappings"]
@@ -225,29 +228,37 @@ def _code_mapped_spec() -> dict[str, Any]:
         "relation": f"{DECLARED_DICTIONARY_SCHEMA}.code_map",
         "roles": {"subject_id": "source_code", "predicate_id": "relationship",
                   "object_id": "target_id"},
+        **({"exact_predicates": exact} if exact is not None else {}),
     }
     return spec
 
 
-@pytest.fixture(scope="module")
-def code_mapped(tmp_path_factory: pytest.TempPathFactory) -> tuple[StepRun, list[str]]:
-    """The map comes from a code_map relation, not the value-mapping section: two code-list
-    codes, and one row whose subject is a concept, which carries no member key."""
-    prepared = prepare_declared_step(tmp_path_factory.mktemp("code_map"))
+def _mapped_step(
+    directory: Path, rows: tuple[tuple[str, str, str], ...], exact: list[str] | None,
+) -> tuple[StepRun, list[str]]:
+    """The map comes from a map relation, not the value-mapping section."""
+    prepared = prepare_declared_step(directory)
     _extend_dictionary(prepared)
     with Staging(str(prepared.dictionary.staging), schemas=()) as staging:
         staging.execute(f"CREATE TABLE {DECLARED_DICTIONARY_SCHEMA}.code_map "
                         "(source_code VARCHAR, target_id VARCHAR, relationship VARCHAR)")
         staging.execute(f"INSERT INTO {DECLARED_DICTIONARY_SCHEMA}.code_map VALUES "
-                        + _rows(tuple((s, t, "maps to") for s, t in CODE_MAP)))
-    prepared.dictionary.spec.write_text(yaml.safe_dump(_code_mapped_spec(), sort_keys=False),
-                                        encoding="utf-8")
+                        + _rows(rows))
+    prepared.dictionary.spec.write_text(
+        yaml.safe_dump(_code_mapped_spec(exact), sort_keys=False), encoding="utf-8")
     messages: list[str] = []
     sink = logger.add(lambda message: messages.append(message.record["message"]))
     try:
         return run_step(prepared, _coded_step), messages
     finally:
         logger.remove(sink)
+
+
+@pytest.fixture(scope="module")
+def code_mapped(tmp_path_factory: pytest.TempPathFactory) -> tuple[StepRun, list[str]]:
+    """A code_map spec, as assembled: its one predicate is its exact predicate. Two code-list
+    codes, and one row whose subject is a concept, which carries no member key."""
+    return _mapped_step(tmp_path_factory.mktemp("code_map"), CODE_MAP, ["maps to"])
 
 
 def test_a_code_map_is_written_from_the_code_list_members_to_the_hierarchy_terms(
@@ -262,3 +273,10 @@ def test_a_code_map_is_written_from_the_code_list_members_to_the_hierarchy_terms
     assert {target for _, target in maps} <= {key for edge in _parent_of(step) for key in edge}
     assert _tray_anchor_rows(step) == [("tray_stock", "tray_kind", ["TK1", "TK2"])]
     assert [m for m in messages if "1 of 3" in m and "MAPS_TO_CONCEPT" in m]
+
+
+def test_a_mixed_predicate_map_writes_only_its_exact_rows(tmp_path: Path) -> None:
+    step, messages = _mapped_step(tmp_path, MIXED_MAP, None)
+
+    assert _maps_to(step) == {(("tray_kinds", "TK1"), (SYSTEM, "STD_A"))}
+    assert [m for m in messages if "1 of 2" in m and "exact" in m]

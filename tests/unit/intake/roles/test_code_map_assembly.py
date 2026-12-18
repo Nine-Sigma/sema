@@ -95,6 +95,7 @@ def test_a_decided_code_map_assembles_the_mappings_section(
     assert (found.subject_id, found.predicate_id, found.object_id) == (
         "source_code", "relationship", "target_id",
     )
+    assert spec.mappings.exact_predicates == ["maps to"]
     assert ("mappings", ID) in [(e.section, e.template) for e in spec.shape or []]
     verdict = verify_roles(roles, fresh_tools(library, tmp_path / "verify"), spec=spec)
     assert verdict.failures == ()
