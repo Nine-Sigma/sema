@@ -258,9 +258,9 @@ def _failing_after(client: MagicMock, answered: int) -> MagicMock:
     return client
 
 
-def _resolved_reading_values(scene: Scenario, client: MagicMock) -> Any:
+def _resolved_reading_values(scene: Scenario, client: MagicMock, **config: Any) -> Any:
     """``resolve_roles`` with tools that may read values, so status values are proved."""
-    wired = wired_run(scene.root / "calls", client, config=intake_config())
+    wired = wired_run(scene.root / "calls", client, config=intake_config(**config))
     base = fresh_tools(scene.source, scene.root / "resolve")
     tools = ProfileTools(
         base.provider, EvidencePolicy(tier="full"), base.ledger, land=base.land,
@@ -315,7 +315,9 @@ def test_two_proved_columns_go_to_one_member_ask(tmp_path: Path) -> None:
     assert chosen(result, TIES, "sensitive").choice == "quib"
 
 
-def test_a_failed_member_ask_binds_none_and_keeps_the_code_binding(tmp_path: Path) -> None:
+def test_a_failed_member_ask_leaves_its_roles_open_and_keeps_the_code_binding(
+    tmp_path: Path,
+) -> None:
     asks = (
         Ask({**KEYS, "status": "vex", "sensitive": "quib"}, 0.9, "one"),
         Ask({**KEYS, "sensitive": "drel"}, 0.6, "two"),
@@ -328,8 +330,20 @@ def test_a_failed_member_ask_binds_none_and_keeps_the_code_binding(tmp_path: Pat
     assert client.invoke.call_count == 4
     assert _settled(result, "status")[:2] == ("vex", "code")
     choice, source, reason = _settled(result, "sensitive")
-    assert (choice, source) == ("none", "code")
+    assert (choice, source) == (None, None)
     assert "failed" in reason, reason
+
+
+def test_a_member_ask_the_budget_refuses_leaves_its_roles_open(tmp_path: Path) -> None:
+    client = asking(
+        Ask({**KEYS, "sensitive": "quib"}, 0.9, "one"),
+        Ask({**KEYS, "sensitive": "drel"}, 0.6, "two"),
+    )
+
+    result = _resolved_reading_values(_ties(tmp_path), client, max_calls=2)
+
+    assert client.invoke.call_count == 2
+    assert _settled(result, "sensitive")[:2] == (None, None)
 
 
 def test_an_optional_choice_naming_no_column_binds_none(tmp_path: Path) -> None:
