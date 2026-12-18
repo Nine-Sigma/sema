@@ -36,6 +36,7 @@ from sema.engine.identity_utils import (
     key_payload,
     named_columns,
     one_smaller,
+    prompt_key,
     same_named,
 )
 from sema.engine.join_detector_utils import normalized_name
@@ -257,7 +258,7 @@ def _proposals(
     surrogate key says nothing about the entity."""
     proposals: dict[Relation, IdentityProposal] = {}
     for relation, columns in relations.items():
-        key = grade_keys(list(facts[relation].values()))
+        key = prompt_key(list(facts[relation].values()))
         profiles = [ColumnProfile(c.name, c.data_type, c.comment,
                                   counts.distinct(relation, (c.name,)),
                                   counts.null_rows(relation, (c.name,))) for c in columns]
