@@ -173,11 +173,11 @@ def key_groups(table: str, key: Sequence[str]) -> dict[tuple[Any, ...], list[dic
 
 def identity(entity: str) -> EntityIdentity:
     """The rule Build derives: each column whose values differ within a key takes the row
-    of the greatest ordering value, when that value picks exactly one row of each key."""
+    of the greatest ordering value, NULLs last, when that value picks exactly one row of each
+    key."""
     table, key, by = OWNERS[entity]
     rows = GRAIN[table].rows
-    ordered = by is not None and len(set(tuples(table, (*key, by)))) == len(rows) and (
-        None not in column_values(table, by))
+    ordered = by is not None and len(set(tuples(table, (*key, by)))) == len(rows)
     attributes = tuple(
         ResolvedAttribute(column=c, rule=ResolutionRule.MAX_BY, by=by)
         for c in GRAIN[table].column_names

@@ -148,8 +148,8 @@ def entity_identity(
     key_columns: Sequence[str], conflicting: Mapping[str, int], latest_by: str | None,
 ) -> EntityIdentity:
     """Each attribute with conflicts takes the greatest `latest_by`, NULLs last, when that
-    column picks one row of each entity (the caller checked it), else stays unresolved; one with none needs no
-    rule. No count accepts a min or max, so neither is stated."""
+    column picks one row of each entity (the caller checked it), else stays unresolved; one
+    with none needs no rule. No count accepts a min or max, so neither is stated."""
     attributes = tuple(
         ResolvedAttribute(column=name, rule=ResolutionRule.MAX_BY, by=latest_by)
         for name, count in conflicting.items() if count and latest_by is not None

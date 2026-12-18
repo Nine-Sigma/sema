@@ -21,8 +21,8 @@ from sema.models.target.identity import EntityIdentity, ResolutionRule
 @dataclass(frozen=True)
 class CurrentRelation:
     """`name` reads `table`'s rows whose `match` columns hold a key of `root` and that
-    key's greatest `version`, NULL when the key has none. For a root, `table` is `root` and `match` is its key and
-    version as it spells them."""
+    key's greatest `version`, NULL when the key has none. For a root, `table` is `root`
+    and `match` is its key and version as it spells them."""
 
     name: str
     table: str
