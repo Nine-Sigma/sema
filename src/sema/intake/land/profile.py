@@ -3,7 +3,7 @@
 Describes and structural checks return aggregates only. Values come back only through
 ``sample_values`` and ``sample_rows`` when the evidence policy allows them, and schema text
 only through ``read_schema_text`` for a relation the structure output binds as a dictionary
-or header.
+or header; a warehouse relation's text also needs the policy to approve its columns.
 Every statement is written to the run ledger before it is issued.
 """
 
@@ -49,6 +49,7 @@ from sema.intake.land.profile_utils import (
     text_sql,
 )
 from sema.intake.land.relations import RelationProvider
+from sema.log import logger
 from sema.models.config import BuildConfig, EvidenceTier
 
 __all__ = [
@@ -288,6 +289,18 @@ class ProfileTools:
                 f"columns {', '.join(sensitive)} of {ref.name} are bound to sensitive,"
                 " so their text is never read"
             )
+        if ref.provider == "warehouse" and (
+            unapproved := tuple(c for c in columns if not self.values_approved(ref, c))
+        ):
+            # a warehouse table bound as a dictionary may be misclassified data
+            request = NeedsValues(relation=ref.name, columns=unapproved)
+            if request not in self.value_requests:
+                self.value_requests.append(request)
+                logger.info(
+                    "schema text of {} not read: {} of {} columns unapproved under {}",
+                    ref.name, len(unapproved), len(columns), self.policy.tier,
+                )
+            return []
         quoted = [self.provider.quote(ref, column) for column in columns]
         statement = text_sql(self.provider.relation_sql(ref), quoted, limit)
         return self._run(ref, statement, value_bearing=True, schema_relation=True)
