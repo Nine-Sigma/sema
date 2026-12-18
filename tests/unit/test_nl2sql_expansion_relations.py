@@ -116,8 +116,9 @@ def test_a_statement_reading_a_relation_is_inlined_and_accepted() -> None:
     llm = MagicMock()
     llm.invoke.return_value = (
         "SELECT hull_no FROM hull_rev WHERE rig_type IN (SELECT code FROM under_1)")
+    from sema.consumers.nl2sql import join_completeness
     with patch("sema.consumers.nl2sql.consumer.missing_join_predicates",
-               return_value=[]) as joins:
+               wraps=join_completeness.missing_join_predicates) as joins:
         plan = NL2SQLConsumer().plan(ConsumerRequest("q", "plan"), _sco(_anchor()),
                                      ConsumerDeps(llm=llm))
     assert plan.valid and [a.step for a in plan.history] == [None]
