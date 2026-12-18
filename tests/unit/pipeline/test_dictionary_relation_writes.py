@@ -87,6 +87,20 @@ def coded(tmp_path_factory: pytest.TempPathFactory) -> StepRun:
     return run_step(prepared, _coded_step)
 
 
+HELD_VOCABULARY = "tray_stock_tray_kind_values"
+
+
+@pytest.fixture(scope="module")
+def held(tmp_path_factory: pytest.TempPathFactory) -> StepRun:
+    """TK1 already sits in the tray column's value set under another vocabulary, as a decoded
+    value an earlier step wrote; the coded-column step keeps that member's key."""
+    prepared = prepare_declared_step(tmp_path_factory.mktemp("held"))
+    _extend_dictionary(prepared)
+    tray = prepared.refs[("tray_stock", "tray_kind")]
+    prepared.graph.members.setdefault(tray, set()).add((HELD_VOCABULARY, "TK1"))
+    return run_step(prepared, _coded_step)
+
+
 def _parent_of(step: StepRun) -> set[tuple[tuple[str, str], tuple[str, str]]]:
     return {
         ((term_namespace(kw["vocabulary_name"]), kw["parent_code"]),
@@ -127,21 +141,34 @@ def test_an_approved_map_is_written_from_the_code_list_members_as_written(
     assert {source for source, _ in maps} <= members
 
 
+def _tray_anchor_rows(step: StepRun) -> list[tuple[str, str, list[str]]]:
+    """The anchor query from the hierarchy's root, over the written keys and the tray column."""
+    graph = FixtureGraph()
+    graph.labels[(SYSTEM, "STD_ROOT")] = "std_root"
+    graph.parent_of = _parent_of(step)
+    graph.maps_to = _maps_to(step)
+    tray = step.refs[("tray_stock", "tray_kind")]
+    graph.value_sets[("tray_stock", "tray_kind")] = step.built().members[tray]
+    rows = graph.anchor_rows(CypherQueries.expand_hierarchy_anchor(3),
+                             {"code": "STD_ROOT", "vocabulary_name": SYSTEM, "member_cap": 10})
+    return [(r["table_name"], r["column_name"], r["member_codes"]) for r in rows]
+
+
 def test_the_anchor_query_reaches_the_tray_column_through_the_written_keys(
     coded: StepRun,
 ) -> None:
-    graph = FixtureGraph()
-    graph.labels[(SYSTEM, "STD_ROOT")] = "std_root"
-    graph.parent_of = _parent_of(coded)
-    graph.maps_to = _maps_to(coded)
-    tray = coded.refs[("tray_stock", "tray_kind")]
-    graph.value_sets[("tray_stock", "tray_kind")] = coded.built().members[tray]
+    assert _tray_anchor_rows(coded) == [("tray_stock", "tray_kind", ["TK1", "TK2"])]
 
-    rows = graph.anchor_rows(CypherQueries.expand_hierarchy_anchor(3),
-                             {"code": "STD_ROOT", "vocabulary_name": SYSTEM, "member_cap": 10})
 
-    assert [(r["table_name"], r["column_name"], r["member_codes"]) for r in rows] == [
-        ("tray_stock", "tray_kind", ["TK1", "TK2"])]
+def test_a_map_starts_at_the_member_key_the_value_set_already_holds(held: StepRun) -> None:
+    tray = held.refs[("tray_stock", "tray_kind")]
+    members = held.built().members[tray]
+    assert (HELD_VOCABULARY, "TK1") in members
+
+    maps = _maps_to(held)
+    assert ((HELD_VOCABULARY, "TK1"), (SYSTEM, "STD_A")) in maps
+    assert {source for source, _ in maps} <= set().union(*held.built().members.values())
+    assert _tray_anchor_rows(held) == [("tray_stock", "tray_kind", ["TK1", "TK2"])]
 
 
 def test_a_dictionary_without_hierarchy_or_map_writes_neither(
