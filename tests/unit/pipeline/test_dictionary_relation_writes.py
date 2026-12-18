@@ -230,6 +230,7 @@ def _code_mapped_spec(exact: list[str] | None) -> dict[str, Any]:
                   "object_id": "target_id"},
         **({"exact_predicates": exact} if exact is not None else {}),
     }
+    source["shape"] = [{"section": "mappings", "template": "code_map"}]
     return spec
 
 
@@ -280,3 +281,21 @@ def test_a_mixed_predicate_map_writes_only_its_exact_rows(tmp_path: Path) -> Non
 
     assert _maps_to(step) == {(("tray_kinds", "TK1"), (SYSTEM, "STD_A"))}
     assert [m for m in messages if "1 of 2" in m and "exact" in m]
+
+
+def test_a_code_map_whose_predicate_was_withheld_warns_that_it_writes_no_edge(
+    tmp_path: Path,
+) -> None:
+    step, _ = _mapped_step(tmp_path, CODE_MAP, None)
+    warnings: list[str] = []
+    sink = logger.add(lambda message: warnings.append(message.record["message"]),
+                      level="WARNING")
+    try:
+        from sema.pipeline.dictionary_import_utils import read_dictionary
+
+        read_dictionary(str(step.dictionary.spec), str(step.dictionary.staging))
+    finally:
+        logger.remove(sink)
+
+    assert _maps_to(step) == set()
+    assert [w for w in warnings if "withheld" in w and "0 code_map edges" in w]
