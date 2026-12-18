@@ -74,10 +74,7 @@ from sema.models.config import BuildConfig
 from sema.models.extraction import ExtractedColumn
 from sema.models.physical_key import CanonicalRef
 from sema.pipeline.dictionary_import_utils import (
-    Dictionary,
-    read_dictionary,
-    write_dictionary_relations,
-)
+    Dictionary, read_dictionary, write_dictionary_hierarchy, write_member_maps)
 from sema.pipeline.observed_values import write_observed_value_sets
 
 _VERIFIED_TERM_CONFIDENCE = 0.95
@@ -124,7 +121,7 @@ def run_coded_columns(
     joins: dict[str, list[Assertion]] = {}
     for schema, columns in by_schema.items():
         run = _Run(loader, values, dictionary, columns, by_ref, run_id, schema)
-        write_dictionary_relations(loader, dictionary, schema)
+        write_dictionary_hierarchy(loader, dictionary, schema)
         stated = [(domain, c) for domain, c in placed if c.schema == schema]
         decided = {
             column for column, candidates in _candidates(run, profiles, bound, stated).items()
@@ -327,12 +324,13 @@ def _link(
         "listed_row_share": measured.listed_row_share,
         "observed_distinct": measured.observed_distinct, "null_rows": measured.null_rows,
     }
-    materialize_coded_value_set(
+    written = materialize_coded_value_set(
         run.loader,
         column=ValueSetColumn(column.catalog, column.schema, column.table_name, column.name),
         vocabulary=source.vocabulary, members=members, edge=edge, source_schema=run.schema,
         confidence=_VERIFIED_TERM_CONFIDENCE,
     )
+    write_member_maps(run.loader, run.dictionary, source.vocabulary, written, run.schema)
     if label_edge is not None:
         link_label_column(
             run.loader, column_ref=column.ref or "", label_ref=label_edge.label.ref or "",

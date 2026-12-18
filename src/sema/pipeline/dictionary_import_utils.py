@@ -77,19 +77,29 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
                       _concept_maps(spec, manifest["entities"], imported.authored.value_mappings))
 
 
-def write_dictionary_relations(
+def write_dictionary_hierarchy(
     loader: GraphLoader, dictionary: Dictionary | None, source_schema: str,
 ) -> None:
-    """The spec's hierarchy as `PARENT_OF` and its source-to-standard map as `MAPS_TO_CONCEPT`."""
-    if dictionary is None:
-        return
-    for vocabulary, parent, child in dictionary.hierarchy:
+    """The spec's hierarchy as `PARENT_OF`, in the namespace each row states."""
+    for vocabulary, parent, child in dictionary.hierarchy if dictionary else ():
         loader.add_term_hierarchy(parent_code=parent, child_code=child,
                                   source_schema=source_schema, vocabulary_name=vocabulary)
-    for source_vocabulary, source_code, concept_vocabulary, concept_code in dictionary.concept_maps:
-        write_value_bridge(loader, source_vocabulary=source_vocabulary, source_code=source_code,
-                           concept_vocabulary=concept_vocabulary, concept_code=concept_code,
-                           source_schema=source_schema)
+
+
+def write_member_maps(
+    loader: GraphLoader, dictionary: Dictionary | None, vocabulary: str,
+    written: dict[str, str], source_schema: str,
+) -> None:
+    """`MAPS_TO_CONCEPT` from each member a map of `vocabulary` names, under the vocabulary
+    the member is written under (`written`: code to vocabulary), so the edge starts at the
+    member's own Term."""
+    for source_vocabulary, code, concept_vocabulary, concept_code in (
+        dictionary.concept_maps if dictionary else ()
+    ):
+        if source_vocabulary == vocabulary and code in written:
+            write_value_bridge(loader, source_vocabulary=written[code], source_code=code,
+                               concept_vocabulary=concept_vocabulary, concept_code=concept_code,
+                               source_schema=source_schema)
 
 
 def _parent_pairs(relationships: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:

@@ -93,12 +93,13 @@ def materialize_coded_value_set(
     edge: dict[str, Any],
     source_schema: str,
     confidence: float,
-) -> None:
+) -> dict[str, str]:
     """A coded column's value set: `HAS_VALUE_SET` with ``edge`` and `MEMBER_OF {rows, listed}`.
 
     A code the value set already holds keeps its Term, whatever its vocabulary, so the value
     set holds each code once. ``confidence`` guards term labels, so a weaker binding never
-    overwrites a stronger one's.
+    overwrites a stronger one's. Returns each member's code with the vocabulary it is written
+    under.
     """
     vs_name = f"{column.table}_{column.column}_values"
     loader.upsert_value_set(
@@ -106,7 +107,7 @@ def materialize_coded_value_set(
         source_schema=source_schema, column_ref=column.ref, edge=edge,
     )
     if not members:
-        return
+        return {}
     held: dict[str, str] = {}
     for row in loader._run_read(_HELD_MEMBERS, column_ref=column.ref):
         held.setdefault(str(row["code"]), row["vocabulary_name"])
@@ -121,6 +122,7 @@ def materialize_coded_value_set(
             m.code, vs_name, source_schema=source_schema, vocabulary_name=vocabularies[m.code],
             value_set_ref=column.ref, rows=m.rows, listed=m.listed,
         )
+    return vocabularies
 
 
 def link_label_column(
