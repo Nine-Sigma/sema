@@ -18,6 +18,7 @@ from sema.graph.cross_layer_bridge import write_value_bridge
 from sema.graph.loader import GraphLoader
 from sema.ingest.duckdb_staging import Staging
 from sema.intake.land.relations import RelationProvider
+from sema.log import logger
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,16 @@ def read_dictionary(spec_path: str | None, staging_path: str | None) -> Dictiona
                       entities, joins, inline_lists, hierarchy,
                       _concept_maps(spec, manifest["entities"], imported.authored.value_mappings),
                       _hierarchy_labels(manifest, hierarchy))
+
+
+def warn_unwritten_spec(spec_path: str | None) -> None:
+    """A build that skips the coded-column step skips the spec's graph writes too: say so."""
+    if spec_path is not None:
+        logger.warning(
+            "enable_fk_detection is off, so the concept spec's code-list value sets, its "
+            "hierarchy (PARENT_OF, labeled Terms) and its value maps (MAPS_TO_CONCEPT) "
+            "are not written"
+        )
 
 
 def write_dictionary_hierarchy(

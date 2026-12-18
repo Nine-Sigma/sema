@@ -74,7 +74,9 @@ from sema.models.config import BuildConfig
 from sema.models.extraction import ExtractedColumn
 from sema.models.physical_key import CanonicalRef
 from sema.pipeline.dictionary_import_utils import (
-    Dictionary, read_dictionary, write_dictionary_hierarchy, write_member_maps)
+    Dictionary, read_dictionary, warn_unwritten_spec, write_dictionary_hierarchy,
+    write_member_maps,
+)
 from sema.pipeline.observed_values import write_observed_value_sets
 
 _VERIFIED_TERM_CONFIDENCE = 0.95
@@ -105,6 +107,7 @@ def run_coded_columns(
 ) -> dict[str, list[Assertion]]:
     """Write every schema's coded columns; return the joins their verified bindings prove."""
     if not config.enable_fk_detection:
+        warn_unwritten_spec(config.concept_spec)
         return {}
     dictionary = read_dictionary(config.concept_spec, config.concept_staging)
     profile_lookup = WarehouseProfileLookup(connector.execute_query, config.catalog)
