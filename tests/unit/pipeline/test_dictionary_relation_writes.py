@@ -129,6 +129,20 @@ def test_a_three_level_hierarchy_is_written_as_parent_of_in_its_own_namespace(
     }
 
 
+def test_each_hierarchy_term_carries_its_concept_name_at_the_parent_of_keys(
+    coded: StepRun,
+) -> None:
+    labeled = {
+        (term_namespace(kw["vocabulary_name"]), kw["code"]): kw["label"]
+        for name, _, kw in coded.built().writes if name == "upsert_term"
+        if kw["source_schema"] == IDENTITY_SCHEMA
+    }
+    endpoints = {key for edge in _parent_of(coded) for key in edge}
+    assert labeled == {(SYSTEM, code): code.lower() for code in ("STD_ROOT", "STD_MID",
+                                                                 "STD_A", "STD_B")}
+    assert set(labeled) == endpoints
+
+
 def test_an_approved_map_is_written_from_the_code_list_members_as_written(
     coded: StepRun,
 ) -> None:
