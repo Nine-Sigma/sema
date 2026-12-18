@@ -39,6 +39,7 @@ TEMPLATE_IDS = (
     "semsql",
     "athena_bundle",
     "entity_model",
+    "code_map",
     "ignore",
 )
 MULTI_RELATION_IDS = frozenset(

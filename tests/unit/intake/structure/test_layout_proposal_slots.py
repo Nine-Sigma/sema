@@ -67,7 +67,8 @@ def book(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Landed]:
 def test_every_proposable_template_declares_its_slots() -> None:
     kinds = {"relation", "column", "literal"}
     for template in TEMPLATES:
-        if template.ID == ignore.ID:
+        # code_map declares no slots: a layout proposal never offers it.
+        if template.ID in (ignore.ID, "code_map"):
             assert not getattr(template, "SLOTS", ())
             continue
         slots = getattr(template, "SLOTS")

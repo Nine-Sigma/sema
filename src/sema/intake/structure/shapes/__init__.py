@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from sema.intake.structure.shapes import (
     athena_bundle,
+    code_map,
     concept_and_value_set,
     concept_list,
     concept_with_values_denormalized,
@@ -40,6 +41,7 @@ TEMPLATES: tuple[Template, ...] = (
     semsql,
     athena_bundle,
     entity_model,
+    code_map,
     ignore,
 )
 

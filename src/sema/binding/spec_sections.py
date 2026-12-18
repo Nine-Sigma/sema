@@ -209,7 +209,7 @@ class MappingRoles(_SpecModel):
     subject_id: str
     predicate_id: str
     object_id: str
-    mapping_justification: str
+    mapping_justification: str | None = None
     subject_label: str | None = None
     object_label: str | None = None
     confidence: str | None = None

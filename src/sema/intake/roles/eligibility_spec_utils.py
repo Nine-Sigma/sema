@@ -55,6 +55,7 @@ from sema.intake.roles.eligibility_utils import (
 from sema.intake.land.loaders import athena, semsql_utils
 from sema.intake.structure.shapes import (
     athena_bundle,
+    code_map,
     concept_and_value_set,
     concept_list,
     concept_with_values_denormalized,
@@ -387,6 +388,7 @@ BUILDERS: Mapping[str, Callable[[SlotBinding, RolesResult], Part | None]] = {
     concept_and_value_set.ID: _concept_and_value_set,
     concept_with_values_denormalized.ID: _denormalized,
     level_columns.ID: _level_columns,
+    code_map.ID: lambda binding, roles: code_map.assembled(binding, roles.refs),
 }
 # The loader writes these relations itself, so it renders their sections; Roles binds none.
 LOADER_SECTIONS: Mapping[str, LoaderSections] = {

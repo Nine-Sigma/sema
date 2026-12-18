@@ -97,7 +97,7 @@ def _mapping(row: Record, mappings: MappingsSpec) -> SssomMapping | None:
         subject_id=subject,
         predicate_id=predicate,
         object_id=target,
-        mapping_justification=as_text(row[roles.mapping_justification]),
+        mapping_justification=_optional(row, roles.mapping_justification),
         subject_label=_optional(row, roles.subject_label),
         object_label=_optional(row, roles.object_label),
         confidence=_confidence(row, roles.confidence, mappings.relation.name),

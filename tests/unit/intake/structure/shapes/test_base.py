@@ -37,7 +37,7 @@ def test_template_set_is_closed_and_complete() -> None:
     ids = [template.ID for template in shapes().TEMPLATES]
 
     assert sorted(ids) == sorted(TEMPLATE_IDS)
-    assert len(ids) == len(set(ids)) == 10
+    assert len(ids) == len(set(ids)) == 11
 
 
 def test_multi_relation_subset_names_the_claiming_templates() -> None:

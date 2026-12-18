@@ -161,7 +161,7 @@ def test_output_model_enumerates_only_the_closed_sets(book: Landed, tmp_path: Pa
         ((_, model),) = invokes_for(client, columns)
         templates = set(enum(model, "template")) - {NONE}
         assert templates <= template_ids
-        assert template_ids - {"ignore"} <= templates
+        assert template_ids - {"ignore", "code_map"} <= templates
         assert enum(model, "view") == (*(view.ID for view in VIEWS), NONE)
         assert set(enum(model, "view_columns")) == set(columns)
         assert set(enum(model, "needs_values")) == set(columns)

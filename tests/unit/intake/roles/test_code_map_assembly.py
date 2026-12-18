@@ -10,7 +10,8 @@ import pytest
 
 from sema.intake.roles.eligibility_utils import RunDescriptor
 from sema.intake.run.decisions import Decision, apply_structure_decisions
-from sema.intake.structure.shapes.precedence import member
+from sema.intake.structure.shapes.base import SlotBinding
+from sema.intake.structure.structure import BoundEntry
 from tests.unit.intake.eligibility_env import eligibility, memory_source, run_roles
 from tests.unit.intake.structure.shapes.shapes_env import Source
 from tests.unit.intake.structure_env import fresh_tools, run
@@ -19,11 +20,15 @@ pytestmark = pytest.mark.unit
 
 ID = "code_map"
 MAP = "cm.lib__map"
+CODES = "cm.lib__codes"
 LIBRARY_SQL = (
     "CREATE SCHEMA cm",
     "CREATE TABLE cm.lib__concepts AS SELECT * FROM (VALUES (101, 'Alpha concept'),"
     " (102, 'Beta concept'), (103, 'Gamma concept'), (104, 'Delta concept'))"
     " t(concept_id, concept_name)",
+    "CREATE TABLE cm.lib__codes AS SELECT * FROM (VALUES ('S01', 'First source code'),"
+    " ('S02', 'Second source code'), ('S03', 'Third source code'),"
+    " ('S04', 'Fourth source code'), ('S05', 'Fifth source code')) t(code, label)",
     "CREATE TABLE cm.lib__map AS SELECT * FROM (VALUES ('S01', 101, 'maps to'),"
     " ('S02', 101, 'maps to'), ('S03', 102, 'maps to'), ('S04', 103, 'maps to'),"
     " ('S05', 104, 'maps to')) t(source_code, target_id, relationship)",
@@ -40,8 +45,24 @@ def library(tmp_path: Path) -> Iterator[Source]:
 
 def _map_member(structure: Any) -> str:
     (ambiguity,) = [a for a in structure.ambiguities if a.subject == MAP]
-    (found,) = [m for m in ambiguity.members if m.startswith(f"{ID}(")]
+    (found,) = [
+        m for m in ambiguity.members
+        if m.startswith(f"{ID}(") and "target_relation=cm.lib__concepts" in m
+    ]
     return str(found)
+
+
+def _map_entries(structure: Any) -> tuple[Any, ...]:
+    return tuple(e for e in structure.bound if e.binding.template == ID)
+
+
+def _code_list_entry() -> BoundEntry:
+    """The code list bound as a concept_list with its section stated."""
+    binding = SlotBinding(
+        template="concept_list", section="code_lists.Source_Codes",
+        slots={"relation": CODES}, relations=(CODES,),
+    )
+    return BoundEntry(binding=binding, source="human")
 
 
 def test_the_map_relation_lists_a_code_map_member(library: Source, tmp_path: Path) -> None:
@@ -59,12 +80,12 @@ def test_a_decided_code_map_assembles_the_mappings_section(
         structured, [decision], library.land, fresh_tools(library, tmp_path / "decided"),
         provider=library.provider,
     )
-    only_map = decided.model_copy(update={
-        "bound": tuple(e for e in decided.bound if e.binding.template == ID),
+    kept = decided.model_copy(update={
+        "bound": (*_map_entries(decided), _code_list_entry()),
         "ambiguities": (),
     })
 
-    roles = run_roles(library, only_map, tmp_path / "roles")
+    roles = run_roles(library, kept, tmp_path / "roles")
     spec = eligibility().assemble_spec(DESCRIPTOR, roles)
 
     assert spec is not None and spec.mappings is not None
@@ -73,4 +94,4 @@ def test_a_decided_code_map_assembles_the_mappings_section(
     assert (found.subject_id, found.predicate_id, found.object_id) == (
         "source_code", "relationship", "target_id",
     )
-    assert [(e.section, e.template) for e in spec.shape or []] == [("mappings", ID)]
+    assert ("mappings", ID) in [(e.section, e.template) for e in spec.shape or []]
