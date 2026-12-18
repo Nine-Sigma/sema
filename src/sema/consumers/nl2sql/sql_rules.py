@@ -8,9 +8,12 @@ from collections.abc import Sequence
 
 def generic_sql_rules() -> tuple[str, ...]:
     return (
-        "WHERE and HAVING filters run before window functions. When LAG, LEAD or a "
+        ("WHERE and HAVING filters run before window functions. When LAG, LEAD or a "
         "running total needs rows outside the reported range, compute the window in a "
-        "subquery or CTE and filter the reported rows in the outer query.",
+        "subquery or CTE and filter the reported rows in the outer query."),
+        ("When a query aggregates over two or more one-to-many child relations of the same "
+        "parent, aggregate each child to the parent's key in its own subquery or CTE before "
+        "joining them, so one child's rows do not multiply another's counts or sums."),
     )
 
 
