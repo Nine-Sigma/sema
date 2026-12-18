@@ -369,13 +369,16 @@ def _dumped(spec: ConceptSourceSpec) -> dict[str, Any]:
 
 
 def model_choices(roles: RolesResult) -> dict[str, StatedChoice]:
-    """The model's settled role choices, restated so a re-run of Roles keeps them."""
+    """The model's settled role choices and the ties Resolve bound by code, restated with
+    their source so a re-run of Roles keeps them."""
+    kept: tuple[EligibilitySource, ...] = (MODEL_SOURCE, "code")
     return {
         entry.subject: StatedChoice(
-            choice=entry.choice, source=MODEL_SOURCE, confidence=entry.confidence or 0.0
+            choice=entry.choice, source=source, confidence=entry.confidence or 0.0
         )
         for entry in roles.ambiguities
-        if entry.source == MODEL_SOURCE and entry.choice is not None
+        for source in kept
+        if entry.source == source and entry.choice is not None
     }
 
 
