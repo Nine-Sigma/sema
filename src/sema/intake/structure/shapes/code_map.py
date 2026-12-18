@@ -9,7 +9,7 @@ offers it; a decision or the Structure resolver chooses it among the candidates.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import permutations
 
 from sema.binding.spec_sections import MappingRoles, MappingsSpec, RelationRef
@@ -45,13 +45,9 @@ def candidates(group: Sequence[RelationProfile], tools: ProfileTools) -> list[Sl
         split = _split(mapped)
         if split is None:
             continue
-        bindings = [
-            binding
-            for target in (p for p in group if p.ref.name != mapped.ref.name)
-            for key in (c for c in target.columns if is_id(target, c))
-            for binding in _bindings(mapped, split, target, key, tools)
-        ]
-        found += _with_predicate(bindings, mapped, split[1], tools)
+        for target in (p for p in group if p.ref.name != mapped.ref.name):
+            for key in (c for c in target.columns if is_id(target, c)):
+                found += _bindings(mapped, split, target, key, tools)
     return found
 
 
@@ -85,34 +81,33 @@ def verify(
     return verdict(failures, FLOORS, CLASSES)
 
 
-def assembled(binding: SlotBinding, refs: Mapping[str, RelationRef]) -> dict[str, MappingsSpec]:
-    """The mappings section, every role read from the binding's slots."""
+def assembled(
+    binding: SlotBinding, refs: Mapping[str, RelationRef], predicate: str | None
+) -> dict[str, MappingsSpec]:
+    """The mappings section, every role read from the binding's slots; `predicate`, the
+    predicate column's one value as Roles read it, is its exact predicate."""
     slots = binding.slots
     roles = MappingRoles(
         subject_id=slots["subject"], predicate_id=slots["predicate"], object_id=slots["object"]
     )
-    relation, predicate = refs[slots["relation"]], binding.evidence.get("predicate_value")
+    relation = refs[slots["relation"]]
     if predicate is None:
         return {SECTION: MappingsSpec(relation=relation, roles=roles)}
-    exact = [str(predicate)]
-    return {SECTION: MappingsSpec(relation=relation, roles=roles, exact_predicates=exact)}
+    return {SECTION: MappingsSpec(relation=relation, roles=roles, exact_predicates=[predicate])}
 
 
-def _with_predicate(
-    bindings: list[SlotBinding], mapped: RelationProfile, predicate: ColumnProfile,
-    tools: ProfileTools,
-) -> list[SlotBinding]:
-    """Each binding with the predicate column's one value, read from the data: the map's exact
-    predicate. A policy that withholds values leaves the bindings without it, and asks for no
-    values: the check comes before the read."""
-    if not bindings or not tools.values_approved(mapped.ref, predicate.name):
-        return bindings
-    sample = tools.sample_values(mapped.ref, predicate.name, 1)
-    if not isinstance(sample, ValueSample) or not sample.values:
-        return bindings
-    value = str(sample.values[0])
-    return [b.model_copy(update={"evidence": {**b.evidence, "predicate_value": value}})
-            for b in bindings]
+def predicates(
+    bound: Iterable[SlotBinding], refs: Mapping[str, RelationRef], tools: ProfileTools
+) -> dict[str, str]:
+    """Each bound map relation's predicate value, read through the tools: a value the policy
+    withholds is a value request, which the run asks before Roles resolves."""
+    found: dict[str, str] = {}
+    for binding in (b for b in bound if b.template == ID):
+        relation = binding.slots["relation"]
+        sample = tools.sample_values(refs[relation], binding.slots["predicate"], 1)
+        if isinstance(sample, ValueSample) and sample.values:
+            found[relation] = str(sample.values[0])
+    return found
 
 
 def _split(profile: RelationProfile) -> tuple[list[ColumnProfile], ColumnProfile] | None:

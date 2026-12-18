@@ -64,7 +64,7 @@ from sema.intake.roles.eligibility_utils import (
     with_stated,
 )
 from sema.intake.land.profile import SAMPLE_CAP, ProfileRefusedError, ProfileTools, ValueSample
-from sema.intake.structure.shapes import entity_model
+from sema.intake.structure.shapes import code_map, entity_model
 from sema.intake.structure.shapes.base import RelationProfile, SlotBinding
 from sema.intake.structure.structure import StructureResult
 from sema.intake.verify.base import Ambiguity
@@ -179,6 +179,8 @@ def run_roles(
         notes=notes,
         header_keys=keys,
         unverifiable=unverifiable,
+        predicates=code_map.predicates(
+            [e.binding for e in resolved.bound], {n: p.ref for n, p in by_name.items()}, tools),
     )
 
 

@@ -96,6 +96,7 @@ class RolesResult:
     unverifiable: dict[str, str] = field(default_factory=dict)
     disagreements: dict[str, int] = field(default_factory=dict)
     contested: dict[str, str] = field(default_factory=dict)
+    predicates: dict[str, str] = field(default_factory=dict)
 
 
 def assemble(descriptor: RunDescriptor, roles: RolesResult) -> ConceptSourceSpec | None:
@@ -388,7 +389,8 @@ BUILDERS: Mapping[str, Callable[[SlotBinding, RolesResult], Part | None]] = {
     concept_and_value_set.ID: _concept_and_value_set,
     concept_with_values_denormalized.ID: _denormalized,
     level_columns.ID: _level_columns,
-    code_map.ID: lambda binding, roles: code_map.assembled(binding, roles.refs),
+    code_map.ID: lambda binding, roles: code_map.assembled(
+        binding, roles.refs, roles.predicates.get(binding.slots["relation"])),
 }
 # The loader writes these relations itself, so it renders their sections; Roles binds none.
 LOADER_SECTIONS: Mapping[str, LoaderSections] = {
