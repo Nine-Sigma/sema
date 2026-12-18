@@ -104,6 +104,17 @@ def grade_keys(facts: Sequence[KeyFact]) -> KeyFact | None:
     return None
 
 
+def prompt_key(facts: Sequence[KeyFact]) -> KeyFact | None:
+    """The key the identity proposer is shown: the graded key, else the one set unique on the
+    data whose grade stays open (a NULL part or an uncounted subset). Without it the proposer
+    reads a versioned relation as keyed by its entity alone."""
+    key = grade_keys(facts)
+    if key is not None:
+        return key
+    unique = [f for f in facts if f.holds is None and f.rows is not None and f.distinct == f.rows]
+    return unique[0] if len(unique) == 1 else None
+
+
 def key_payload(facts: Sequence[KeyFact], key: KeyFact | None) -> dict[str, Any]:
     """The relation's `has_key` payload: the key, else its first open set, else its first set;
     every other graded set is an alternative."""
