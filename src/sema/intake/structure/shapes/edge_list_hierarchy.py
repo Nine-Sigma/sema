@@ -6,7 +6,7 @@ holds exactly two columns that resolve into the ids, because a third makes it a 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import permutations
 
 from sema.binding.spec_sections import ParentColumnHierarchy, RelationRef
@@ -88,6 +88,21 @@ def verify(
     else:
         failures += _parent_check(concepts, key, links[0], tools)[0]
     return verdict(failures, FLOORS, CLASSES)
+
+
+def assembled(
+    binding: SlotBinding, refs: Mapping[str, RelationRef]
+) -> dict[str, ParentColumnHierarchy]:
+    """The hierarchy section in the bound form and direction: an edge relation names its
+    verified child and parent columns; a parent column reads the concepts relation's ids."""
+    slots = binding.slots
+    if EDGE_RELATION not in slots:
+        return {SECTION: ParentColumnHierarchy(parent_column=slots[PARENT])}
+    edges = refs[slots[EDGE_RELATION]]
+    hierarchy = ParentColumnHierarchy(
+        parent_column=slots[PARENT], child_column=slots[CHILD], relation=edges
+    )
+    return {SECTION: hierarchy}
 
 
 def _parent_pairs(

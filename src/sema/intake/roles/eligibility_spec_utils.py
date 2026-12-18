@@ -59,6 +59,7 @@ from sema.intake.structure.shapes import (
     concept_and_value_set,
     concept_list,
     concept_with_values_denormalized,
+    edge_list_hierarchy,
     entity_model,
     filled_sections,
     level_columns,
@@ -389,8 +390,8 @@ BUILDERS: Mapping[str, Callable[[SlotBinding, RolesResult], Part | None]] = {
     concept_and_value_set.ID: _concept_and_value_set,
     concept_with_values_denormalized.ID: _denormalized,
     level_columns.ID: _level_columns,
-    code_map.ID: lambda binding, roles: code_map.assembled(
-        binding, roles.refs, roles.predicates.get(binding.slots["relation"])),
+    code_map.ID: lambda b, r: code_map.assembled(b, r.refs, r.predicates.get(b.slots["relation"])),
+    edge_list_hierarchy.ID: lambda b, r: edge_list_hierarchy.assembled(b, r.refs),
 }
 # The loader writes these relations itself, so it renders their sections; Roles binds none.
 LOADER_SECTIONS: Mapping[str, LoaderSections] = {
