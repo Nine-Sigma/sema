@@ -31,6 +31,11 @@ def test_a_tie_of_passing_sets_shows_none() -> None:
     assert prompt_key([_fact(("code",), True, 10), _fact(("label",), True, 10)]) is None
 
 
+def test_a_tie_of_passing_sets_beside_an_open_unique_set_shows_the_open_set() -> None:
+    pair = _fact(("doc", "version"), None, 10)
+    assert prompt_key([_fact(("id",), True, 10), _fact(("uuid",), True, 10), pair]) is pair
+
+
 def test_an_uncounted_or_repeating_set_is_not_shown() -> None:
     assert prompt_key([KeyFact(("a",), None, None, None, None), _fact(("b",), None, 9)]) is None
 

@@ -106,8 +106,9 @@ def grade_keys(facts: Sequence[KeyFact]) -> KeyFact | None:
 
 def prompt_key(facts: Sequence[KeyFact]) -> KeyFact | None:
     """The key the identity proposer is shown: the graded key, else the one set unique on the
-    data whose grade stays open (a NULL part or an uncounted subset). Without it the proposer
-    reads a versioned relation as keyed by its entity alone."""
+    data that `key_holds` leaves undecided (a NULL part or an uncounted subset); passing sets
+    tied at the top rank are not shown. Without it the proposer reads a versioned relation as
+    keyed by its entity alone."""
     key = grade_keys(facts)
     if key is not None:
         return key
