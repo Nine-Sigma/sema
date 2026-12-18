@@ -41,11 +41,12 @@ from sema.intake.structure.proposal import ProposalResult, propose_layouts
 from sema.intake.calls.registry import Registry
 from sema.intake.land.relations import RelationProvider
 from sema.intake.report.report import DryRunReport, dry_run
+from sema.intake.resolve.output_models_utils import NONE
 from sema.intake.resolve.resolve import resolve_roles, resolve_structure
 from sema.intake.structure.shapes.base import RelationProfile, profile_relations
 from sema.intake.structure.structure import StructureResult, run_structure
 from sema.intake.structure.structure_conflict_utils import open_section_conflicts
-from sema.intake.verify.base import Verdict
+from sema.intake.verify.base import Ambiguity, Verdict
 from sema.intake.verify.dry_run import verify_dry_run
 from sema.models.config import IntakeModelConfig
 
@@ -369,17 +370,22 @@ def _dumped(spec: ConceptSourceSpec) -> dict[str, Any]:
 
 
 def model_choices(roles: RolesResult) -> dict[str, StatedChoice]:
-    """The model's settled role choices and the ties Resolve bound by code, restated with
-    their source so a re-run of Roles keeps them."""
-    kept: tuple[EligibilitySource, ...] = (MODEL_SOURCE, "code")
+    """The model's settled role choices and the optional roles Resolve's tie step bound by
+    code, restated with their source so a re-run of Roles keeps them. Roles works out every
+    other code choice again, such as a section the singleton rule settled."""
     return {
         entry.subject: StatedChoice(
             choice=entry.choice, source=source, confidence=entry.confidence or 0.0
         )
         for entry in roles.ambiguities
-        for source in kept
-        if entry.source == source and entry.choice is not None
+        if entry.choice is not None and (source := _restated(entry)) is not None
     }
+
+
+def _restated(entry: Ambiguity) -> EligibilitySource | None:
+    if entry.source == MODEL_SOURCE:
+        return MODEL_SOURCE
+    return "code" if entry.source == "code" and NONE in entry.members else None
 
 
 def with_contested_reasons(roles: RolesResult, contested: dict[str, str]) -> RolesResult:
