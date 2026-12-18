@@ -175,16 +175,22 @@ def _concept_maps(
 def _mapped_pairs(
     spec: ConceptSourceSpec, mappings: list[SssomMapping],
 ) -> tuple[tuple[str, str, str, str], ...]:
-    """Each map-relation row a term carries: (its vocabulary, its code), the key the
+    """Each exact map-relation row a term carries: (its vocabulary, its code), the key the
     coded-column step writes that member under, to its object in the spec's own system. A
-    row whose subject a concept carries has no member key and is skipped."""
+    row whose predicate is not one of the spec's exact predicates is no map; a row whose
+    subject a concept carries has no member key. Both are skipped."""
+    exact = set(spec.mappings.exact_predicates) if spec.mappings else set()
+    kept = [m for m in mappings if m.predicate_id in exact]
     pairs = tuple(
         (m.subject_vocabulary, m.subject_code or m.subject_id, spec.identity_system, m.object_id)
-        for m in mappings if m.subject_vocabulary is not None
+        for m in kept if m.subject_vocabulary is not None
     )
-    if len(pairs) < len(mappings):
-        logger.info(f"Map relation of {spec.id}: {len(mappings) - len(pairs)} of "
-                    f"{len(mappings)} rows name a concept, which has no member key; "
+    if len(kept) < len(mappings):
+        logger.info(f"Map relation of {spec.id}: {len(mappings) - len(kept)} of "
+                    f"{len(mappings)} rows have no exact predicate; no MAPS_TO_CONCEPT edge")
+    if len(pairs) < len(kept):
+        logger.info(f"Map relation of {spec.id}: {len(kept) - len(pairs)} of "
+                    f"{len(kept)} rows name a concept, which has no member key; "
                     "they get no MAPS_TO_CONCEPT edge")
     return pairs
 
