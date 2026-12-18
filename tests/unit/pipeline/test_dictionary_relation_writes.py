@@ -1,0 +1,151 @@
+"""Build writes an approved spec's hierarchy as PARENT_OF and its source-to-standard map as
+MAPS_TO_CONCEPT, beside the code-list members the coded-column step writes.
+
+The step runs over the declared-join fixture in DuckDB with its dictionary, extended by a
+concept list with a three-level hierarchy and a value-mapping relation that maps the tray
+code list's codes to standard concepts. Only the graph is a stand-in (`StepGraph`). The
+anchor query's three joins (PARENT_OF, MAPS_TO_CONCEPT, MEMBER_OF) are closed on the written
+keys by the anchor fixture graph.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from sema.graph.queries import CypherQueries
+from sema.graph.term_identity_utils import term_namespace
+from sema.ingest.duckdb_staging import Staging
+from sema.pipeline.coded_columns import run_coded_columns
+from tests.support.connector_fixture_declared import (
+    DECLARED_DICTIONARY_SCHEMA,
+    declared_spec,
+    prepare_declared_step,
+)
+from tests.support.connector_fixture_identity import IDENTITY_SCHEMA
+from tests.support.connector_fixture_identity_runs import STEP_RUN_ID, StepRun, run_step
+from tests.unit.test_hierarchy_anchor_expansion import FixtureGraph
+
+pytestmark = pytest.mark.unit
+
+SYSTEM = "fixdecl"
+CONCEPTS = (("STD_ROOT", None), ("STD_MID", "STD_ROOT"), ("STD_A", "STD_MID"),
+            ("STD_B", "STD_MID"), ("TRAY_KIND", None))
+MAPS = (("TRAY_KIND", "TK1", "STD_A", "Reviewed"), ("TRAY_KIND", "TK2", "STD_B", "Reviewed"),
+        ("TRAY_KIND", "TK3", "STD_A", "Pending"))
+
+
+def _extended_spec() -> dict[str, Any]:
+    spec = declared_spec()
+    source = spec["concept_source"]
+    land = DECLARED_DICTIONARY_SCHEMA
+    source["scheme"] = {"qualified_name": "Fixture Standard", "description": "the standard"}
+    source["concepts"] = {"relation": f"{land}.std_concepts", "group_by": "code",
+                          "roles": {"concept_id": "code", "name": "label"}}
+    source["hierarchy"] = {"parent_column": "parent_code"}
+    source["value_mappings"] = {
+        "relation": f"{land}.tray_maps",
+        "roles": {"concept_id": "concept", "source_value": "given", "code": "standard",
+                  "status": "status"},
+        "approved_statuses": ["Reviewed"],
+    }
+    source["code_lists"][0]["concept"] = {"concept_id": "TRAY_KIND", "name": "Tray kind"}
+    return spec
+
+
+def _rows(rows: tuple[tuple[str | None, ...], ...]) -> str:
+    return ", ".join("(" + ", ".join("NULL" if v is None else f"'{v}'" for v in row) + ")"
+                     for row in rows)
+
+
+def _extend_dictionary(prepared: StepRun) -> None:
+    land = DECLARED_DICTIONARY_SCHEMA
+    with Staging(str(prepared.dictionary.staging), schemas=()) as staging:
+        staging.execute(f"CREATE TABLE {land}.std_concepts "
+                        "(code VARCHAR, label VARCHAR, parent_code VARCHAR)")
+        staging.execute(f"INSERT INTO {land}.std_concepts VALUES "
+                        + _rows(tuple((c, c.lower(), p) for c, p in CONCEPTS)))
+        staging.execute(f"CREATE TABLE {land}.tray_maps "
+                        "(concept VARCHAR, given VARCHAR, standard VARCHAR, status VARCHAR)")
+        staging.execute(f"INSERT INTO {land}.tray_maps VALUES " + _rows(MAPS))
+    prepared.dictionary.spec.write_text(yaml.safe_dump(_extended_spec(), sort_keys=False),
+                                        encoding="utf-8")
+
+
+def _coded_step(prepared: StepRun) -> None:
+    run_coded_columns(prepared.graph, prepared.connector, prepared.config,  # type: ignore[arg-type]
+                      [IDENTITY_SCHEMA], STEP_RUN_ID)
+
+
+@pytest.fixture(scope="module")
+def coded(tmp_path_factory: pytest.TempPathFactory) -> StepRun:
+    prepared = prepare_declared_step(tmp_path_factory.mktemp("hierarchy"))
+    _extend_dictionary(prepared)
+    return run_step(prepared, _coded_step)
+
+
+def _parent_of(step: StepRun) -> set[tuple[tuple[str, str], tuple[str, str]]]:
+    return {
+        ((term_namespace(kw["vocabulary_name"]), kw["parent_code"]),
+         (term_namespace(kw["vocabulary_name"]), kw["child_code"]))
+        for name, _, kw in step.built().writes if name == "add_term_hierarchy"
+        if kw["source_schema"] == IDENTITY_SCHEMA
+    }
+
+
+def _maps_to(step: StepRun) -> set[tuple[tuple[str, str], tuple[str, str]]]:
+    return {
+        ((params["sv"], params["sc"]), (params["cv"], params["cc"]))
+        for name, args, params in step.built().writes
+        if name == "_run" and "MAPS_TO_CONCEPT" in args[0]
+        if params["ss"] == IDENTITY_SCHEMA
+    }
+
+
+def test_a_three_level_hierarchy_is_written_as_parent_of_in_its_own_namespace(
+    coded: StepRun,
+) -> None:
+    assert _parent_of(coded) == {
+        ((SYSTEM, "STD_ROOT"), (SYSTEM, "STD_MID")),
+        ((SYSTEM, "STD_MID"), (SYSTEM, "STD_A")),
+        ((SYSTEM, "STD_MID"), (SYSTEM, "STD_B")),
+    }
+
+
+def test_an_approved_map_is_written_from_the_code_list_members_as_written(
+    coded: StepRun,
+) -> None:
+    tray = coded.refs[("tray_stock", "tray_kind")]
+    assert coded.built().edges[tray]["verification"] == "verified"
+    members = coded.built().members[tray]
+    maps = _maps_to(coded)
+    assert maps == {(("tray_kinds", "TK1"), (SYSTEM, "STD_A")),
+                    (("tray_kinds", "TK2"), (SYSTEM, "STD_B"))}
+    assert {source for source, _ in maps} <= members
+
+
+def test_the_anchor_query_reaches_the_tray_column_through_the_written_keys(
+    coded: StepRun,
+) -> None:
+    graph = FixtureGraph()
+    graph.labels[(SYSTEM, "STD_ROOT")] = "std_root"
+    graph.parent_of = _parent_of(coded)
+    graph.maps_to = _maps_to(coded)
+    tray = coded.refs[("tray_stock", "tray_kind")]
+    graph.value_sets[("tray_stock", "tray_kind")] = coded.built().members[tray]
+
+    rows = graph.anchor_rows(CypherQueries.expand_hierarchy_anchor(3),
+                             {"code": "STD_ROOT", "vocabulary_name": SYSTEM, "member_cap": 10})
+
+    assert [(r["table_name"], r["column_name"], r["member_codes"]) for r in rows] == [
+        ("tray_stock", "tray_kind", ["TK1", "TK2"])]
+
+
+def test_a_dictionary_without_hierarchy_or_map_writes_neither(
+    tmp_path: Path,
+) -> None:
+    plain = run_step(prepare_declared_step(tmp_path), _coded_step)
+    assert _parent_of(plain) == set() and _maps_to(plain) == set()
