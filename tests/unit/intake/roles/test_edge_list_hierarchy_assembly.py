@@ -38,3 +38,30 @@ def test_a_parent_column_reads_the_concept_ids_of_the_concepts_relation() -> Non
     slots = {template.CONCEPT_RELATION: NODES, template.IDENTIFIER: "id", template.PARENT: "up"}
 
     assert _built(slots, NODES) == ParentColumnHierarchy(parent_column="up")
+
+
+def test_the_assembled_edge_form_imports_child_to_parent_pairs() -> None:
+    from sema.binding.importer import import_concept_source
+    from tests.unit.binding.fixtures.concept_library_v2 import (
+        build_library_v2,
+        provider_v2,
+        spec_v2,
+    )
+
+    levels = RelationRef(provider="warehouse", name="land.levels")
+    binding = SlotBinding(template=template.ID, relations=("land.level_concepts", levels.name), slots={
+        template.CONCEPT_RELATION: "land.level_concepts", template.IDENTIFIER: "code",
+        template.EDGE_RELATION: levels.name, template.CHILD: "l2", template.PARENT: "l1",
+    })
+    (hierarchy,) = template.assembled(binding, {levels.name: levels}).values()
+    concepts = {"relation": "land.level_concepts", "group_by": "code",
+                "roles": {"concept_id": "code", "name": "label"}}
+    spec = spec_v2(concepts=concepts, hierarchy=hierarchy.model_dump(mode="json"))
+    con = build_library_v2()
+    try:
+        imported = import_concept_source(spec, provider_v2(con), dataset_map={})
+    finally:
+        con.close()
+
+    pairs = {(r["from"]["id"], r["to"]["id"]) for r in imported.manifest["relationships"]}
+    assert pairs == {("B", "A"), ("C", "A")}
