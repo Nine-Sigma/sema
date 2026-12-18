@@ -154,3 +154,29 @@ def test_code_list_above_inline_cap_without_staging_names_the_vocabulary(
 
     with pytest.raises(ValueError, match=r"Shape_Codes.*inline_cap 3"):
         _import(spec, staging)
+
+
+def test_a_code_map_over_a_code_list_yields_source_code_to_concept_pairs(
+    staging: Staging,
+) -> None:
+    staging.execute(
+        'CREATE TABLE land."Code_Map" AS SELECT * FROM (VALUES (\'R\', 7, \'maps to\'),'
+        " ('G', 8, 'maps to'), ('B', 8, 'maps to'), ('Q', 9, 'maps to'))"
+        " t(source_code, target_id, relationship)"
+    )
+    mappings = {
+        "relation": "land.Code_Map",
+        "roles": {
+            "subject_id": "source_code",
+            "predicate_id": "relationship",
+            "object_id": "target_id",
+        },
+    }
+    spec = _spec([_entry("Colour_Codes")], mappings=mappings)
+
+    pairs = {
+        (m.subject_id, m.predicate_id, m.object_id)
+        for m in _import(spec, staging).authored.mappings
+    }
+
+    assert pairs == {("R", "maps to", "7"), ("G", "maps to", "8"), ("B", "maps to", "8")}
