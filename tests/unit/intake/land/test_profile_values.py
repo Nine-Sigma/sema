@@ -13,6 +13,7 @@ from tests.unit.intake.profile_env import (
     A2_LABELS,
     CONCEPTS,
     SAMPLE_CAP,
+    SYN_CONCEPT,
     VALUES,
     WIDE,
     WIDE_DISTINCT,
@@ -144,6 +145,24 @@ def test_schema_text_refused_without_a_structure_output(env: Env) -> None:
         make_tools(env).read_schema_text(CONCEPTS, ["definition"])
 
     assert env.issued == [] and env.sql_lines() == []
+
+
+def test_metadata_only_reads_no_rows_of_a_bound_warehouse_relation(env: Env) -> None:
+    tools = make_tools(env, structure=BoundStructure(frozenset({SYN_CONCEPT.name})))
+
+    assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"]) == []
+
+    assert env.issued == [] and env.sql_lines() == []
+
+
+def test_full_tier_reads_a_bound_warehouse_relation(env: Env) -> None:
+    structure = BoundStructure(frozenset({SYN_CONCEPT.name}))
+    tools = make_tools(env, make_policy("full"), structure=structure)
+
+    assert tools.read_schema_text(SYN_CONCEPT, ["concept_id"])
+
+    flagged = value_bearing(env)
+    assert flagged and all(line["schema_relation"] for line in flagged)
 
 
 def test_metadata_only_value_statements_all_read_schema_relations(env: Env) -> None:
