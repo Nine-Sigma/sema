@@ -156,7 +156,10 @@ def role_fields(output_model: type[BaseModel]) -> list[str]:
 
 
 def reference_fields(output_model: type[BaseModel]) -> list[str]:
-    return [name for name in output_model.model_fields if name.startswith(REFERENCE_PREFIX)]
+    return [
+        name for name in output_model.model_fields
+        if name.startswith(REFERENCE_PREFIX) and not name.endswith("_reason")
+    ]
 
 
 def enum_of(output_model: type[BaseModel], field: str) -> tuple[str, ...]:

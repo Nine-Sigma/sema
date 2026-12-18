@@ -31,6 +31,7 @@ BANNED_KEYWORDS = frozenset({"anyOf", "oneOf", "allOf", "$ref", "pattern", "defa
 FREE_TEXT_FIELDS = frozenset({"reason", "reasons"})
 # A role map names any column of its relation as text; code verifies it (S5 decision 1).
 FREE_TEXT_PREFIX = "role_"
+FREE_TEXT_SUFFIX = "_reason"
 VERSIONED_NAME = re.compile(r"_v\d+$")
 TEMPLATE_IDS = [template.ID for template in TEMPLATES]
 
@@ -86,7 +87,9 @@ def _portability_violations(schema: dict[str, Any]) -> list[str]:
 def _choice_violations(properties: dict[str, Any]) -> list[str]:
     violations: list[str] = []
     for name, prop in properties.items():
-        if name in FREE_TEXT_FIELDS or name.startswith(FREE_TEXT_PREFIX):
+        if name in FREE_TEXT_FIELDS or name.startswith(FREE_TEXT_PREFIX) or name.endswith(
+            FREE_TEXT_SUFFIX
+        ):
             continue
         target = prop.get("items", {}) if prop.get("type") == "array" else prop
         if target.get("type") == "string" and "enum" not in target:

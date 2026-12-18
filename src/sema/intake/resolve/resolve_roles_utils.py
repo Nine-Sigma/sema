@@ -328,7 +328,6 @@ def fitted_roles_prompt(
         lambda compaction: render_roles_prompt(
             ask.relation, claims, evidence.render(compaction, shuffled=shuffled), fields, failed,
             values=evidence.shown.values(), first_rows=evidence.first_rows(compaction),
-            references=ask.references,
         ),
         ask.output_model(),
         rows=evidence.shown.has_rows,

@@ -35,7 +35,7 @@ from sema.intake.structure.shapes import TEMPLATES
 MAX_STRUCTURE_BATCH = 50
 STRUCTURE_BATCH = "StructureBatch_v1"
 ROLE_MAP_PREFIX, ROLE_MAP_VERSION = "RoleMap", "_v2"
-REFERENCE_CHOICE = "ReferenceChoice_v1"
+REFERENCE_CHOICE = "ReferenceChoice_v2"
 LAYOUT_PROPOSAL = "LayoutProposal_v1"
 ENTRY_CHOICE = "EntryChoice_v1"
 ENTRY_PREFIX = "entry_"
@@ -49,8 +49,8 @@ NOT_IN_NAME = re.compile(r"\W+")
 
 Fields = dict[str, Any]
 
-# The two reasoning lists take the remaining keys under the cap.
-MAX_REFERENCE_BATCH = MAX_SCHEMA_KEYS - len(reasoning_lists())
+# Each reference entry takes two keys under the cap: its choice and its reason.
+MAX_REFERENCE_BATCH = MAX_SCHEMA_KEYS // 2
 
 
 def _build(name: str, fields: Fields, validators: Fields | None = None) -> type[BaseModel]:
@@ -153,16 +153,17 @@ def reference_field(index: int) -> str:
 
 
 def references_model(entries: Sequence[Sequence[str]]) -> type[BaseModel]:
-    """One field per open reference entry of a relation, each over that entry's members."""
+    """One field per open reference entry of a relation, each over that entry's members
+    and followed by its own reason field, as a role map's fields are."""
     if len(entries) > MAX_REFERENCE_BATCH:
         raise ValueError(
             f"{len(entries)} reference entries exceed the batch limit {MAX_REFERENCE_BATCH}"
         )
-    fields: Fields = {
-        reference_field(index): (_abstainable(members, reference_field(index)), ...)
-        for index, members in enumerate(entries)
-    }
-    return _build_batch(REFERENCE_CHOICE, fields)
+    fields: Fields = {}
+    for index, members in enumerate(entries):
+        field = reference_field(index)
+        fields |= {field: (_abstainable(members, field), ...), reason_field(field): (str, ...)}
+    return _build(REFERENCE_CHOICE, fields)
 
 
 def slot_field(slot: str) -> str:
@@ -222,8 +223,9 @@ def role_map_choices(answer: BaseModel, fields: Sequence[str]) -> list[Choice]:
 
 
 def reference_choices(answer: BaseModel, count: int) -> list[Choice]:
-    """A references answer's choices in entry order."""
-    return read_choices(answer, [reference_field(index) for index in range(count)])
+    """A references answer's choices in entry order, each with its reason; the model states
+    no confidence, so each takes the model source's ordinal value."""
+    return role_map_choices(answer, [reference_field(index) for index in range(count)])
 
 
 def _sample_members(prefix: str, count: int) -> list[str]:

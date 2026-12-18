@@ -22,6 +22,7 @@ import pytest
 
 from sema.intake.resolve.output_models import REFERENCE_PREFIX
 from sema.intake.resolve.output_models_utils import ABSTAIN
+from tests.unit.intake.model_calls_env import reasoned
 from tests.unit.intake.resolve.role_agreement_env import AGREEMENT_ENV, Ask, asking, calls_with
 from tests.unit.intake.resolve.test_role_agreement import _failing_after, _resolved_reading_values
 from tests.unit.intake.role_entries_env import concept_list
@@ -60,7 +61,10 @@ def _tie(client: MagicMock, *picks: Sequence[str]) -> MagicMock:
     client.offered = []
 
     def _invoke(prompt: str, output_model: Any, **kwargs: Any) -> Any:
-        fields = [n for n in output_model.model_fields if n.startswith(REFERENCE_PREFIX)]
+        fields = [
+            n for n in output_model.model_fields
+            if n.startswith(REFERENCE_PREFIX) and not n.endswith("_reason")
+        ]
         if not fields:
             return answer(prompt, output_model, **kwargs)
         client.models.append(output_model)
@@ -70,8 +74,7 @@ def _tie(client: MagicMock, *picks: Sequence[str]) -> MagicMock:
         chosen = {
             name: next((w for w in wanted if w in enum), ABSTAIN) for name, enum in enums.items()
         }
-        count = len(chosen)
-        return output_model(**chosen, confidences=[0.8] * count, reasons=["tie"] * count)
+        return reasoned(output_model, chosen, 0.8, "tie")
 
     client.invoke.side_effect = _invoke
     return client
