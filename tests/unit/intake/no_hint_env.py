@@ -276,8 +276,12 @@ KEYS_MOVED_REASON = (
     " re-record (2026-11-15) reached its cap of 8 calls before Review, so the old recording"
     " stays and the leg waits for Dean"
 )
+A1_EDGE_DIRECTION_MOVED = (
+    "S2 node H offers one edge-list direction by distinct counts, so a1's Structure call key"
+    " moved (2026-12-17); the re-record is batched after node T and waits for Dean"
+)
 # Measured at task 2.2 (decision 26); emptied at task 4.2 except the source that parked.
-KEYS_MOVED = {"heldout4": KEYS_MOVED_REASON}
+KEYS_MOVED = {"heldout4": KEYS_MOVED_REASON, "a1": A1_EDGE_DIRECTION_MOVED}
 
 # Task 4.4 stop-rule leftovers: held-out reasons state counts only.
 HELD_OUT_UNASSEMBLED = (
